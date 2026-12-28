@@ -2,6 +2,7 @@
 #import "HRHTTPClient.h"
 #import "HRPublicAuthViewController.h"
 #import "HRWelcomeViewController.h"
+#import "AnubisSolver.h"
 #import <QuartzCore/QuartzCore.h>
 
 static NSString * const kHRPreferredQualityKey = @"HR_DEFAULT_QUALITY";
@@ -341,6 +342,7 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
 @interface HRSettingsViewController () <UITextFieldDelegate, UIAlertViewDelegate>
 
 @property (nonatomic, strong) UISwitch *modeSwitch;
+@property (nonatomic, strong) UISwitch *anubisSolverSwitch;
 @property (nonatomic, strong) UISwitch *autoPlaySwitch;
 @property (nonatomic, strong) UISwitch *backgroundDownloadSwitch;
 @property (nonatomic, strong) UITextField *domainField;
@@ -349,6 +351,9 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
 @property (nonatomic, strong) UITextField *publicDomainField;
 @property (nonatomic, strong) NSArray *qualities;
 @property (nonatomic, copy) NSString *selectedQuality;
+
+@property (nonatomic, strong) UIView *anubisOverlayView;
+@property (nonatomic, strong) UIActivityIndicatorView *anubisSpinner;
 
 - (UIImage *)drawRedCheckmark;
 
@@ -435,6 +440,16 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
     self.modeSwitch.onTintColor = [UIColor colorWithRed:0.62 green:0.08 blue:0.08 alpha:1.0];
     [self.modeSwitch addTarget:self action:@selector(modeSwitchChanged:) forControlEvents:UIControlEventValueChanged];
     
+    // Переключатель AnubisSolver (нативно) / Web Port (WK26)
+    self.anubisSolverSwitch = [[UISwitch alloc] init];
+    if ([defaults objectForKey:kHRUseAnubisSolverKey] == nil) {
+        self.anubisSolverSwitch.on = YES; // AnubisSolver по умолчанию
+    } else {
+        self.anubisSolverSwitch.on = [defaults boolForKey:kHRUseAnubisSolverKey];
+    }
+    self.anubisSolverSwitch.onTintColor = [UIColor colorWithRed:0.62 green:0.08 blue:0.08 alpha:1.0];
+    [self.anubisSolverSwitch addTarget:self action:@selector(anubisSolverSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+    
     // Переключатель автовоспроизведения
     self.autoPlaySwitch = [[UISwitch alloc] init];
     self.autoPlaySwitch.on = [[NSUserDefaults standardUserDefaults] boolForKey:@"HR_AUTOPLAY_NEXT_EPISODE"];
@@ -467,6 +482,12 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
         self.publicDomainField.text = [HRHTTPClient sharedClient].baseURLString;
     }
     [self.tableView reloadData];
+}
+
+- (void)anubisSolverSwitchChanged:(UISwitch *)sender
+{
+    [[NSUserDefaults standardUserDefaults] setBool:sender.isOn forKey:kHRUseAnubisSolverKey];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
 - (void)autoPlaySwitchChanged:(UISwitch *)sender
@@ -516,7 +537,7 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
         case HRSettingsSectionConnectionMode:
             return 1;
         case HRSettingsSectionAuthDetails:
-            return self.modeSwitch.on ? 4 : 2;
+            return self.modeSwitch.on ? 4 : 3;
         case HRSettingsSectionDefaultQuality:
             return [self.qualities count];
         case HRSettingsSectionPlayback:
@@ -575,8 +596,10 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
     if (indexPath.section == HRSettingsSectionConnectionMode || indexPath.section == HRSettingsSectionPlayback) {
         return 48.0f;
     } else if (indexPath.section == HRSettingsSectionAuthDetails) {
-        if ((self.modeSwitch.on && indexPath.row == 3) || (!self.modeSwitch.on && indexPath.row == 1)) {
+        if ((self.modeSwitch.on && indexPath.row == 3) || (!self.modeSwitch.on && indexPath.row == 2)) {
             return 56.0f;
+        } else if (!self.modeSwitch.on && indexPath.row == 1) {
+            return 48.0f;
         }
     } else if (indexPath.section == HRSettingsSectionReset || indexPath.section == HRSettingsSectionAbout) {
         return 48.0f;
@@ -595,7 +618,9 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
     // 1. Пункты с переключателями
-    if (indexPath.section == HRSettingsSectionConnectionMode || indexPath.section == HRSettingsSectionPlayback) {
+    if (indexPath.section == HRSettingsSectionConnectionMode ||
+        indexPath.section == HRSettingsSectionPlayback ||
+        (indexPath.section == HRSettingsSectionAuthDetails && !self.modeSwitch.on && indexPath.row == 1)) {
         static NSString *switchCellID = @"HRSettingsSwitchCellID";
         HRSettingsSwitchCell *sCell = [tableView dequeueReusableCellWithIdentifier:switchCellID];
         if (!sCell) {
@@ -604,6 +629,8 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
         
         if (indexPath.section == HRSettingsSectionConnectionMode) {
             [sCell attachSwitch:self.modeSwitch title:@"Персональный аккаунт"];
+        } else if (indexPath.section == HRSettingsSectionAuthDetails) {
+            [sCell attachSwitch:self.anubisSolverSwitch title:@"AnubisSolver (нативно)"];
         } else {
             if (indexPath.row == 0) {
                 [sCell attachSwitch:self.autoPlaySwitch title:@"Автопереключение серий"];
@@ -616,7 +643,7 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
     
     // 2. Красные кнопки действий
     BOOL isAuthButton = (indexPath.section == HRSettingsSectionAuthDetails &&
-                         ((self.modeSwitch.on && indexPath.row == 3) || (!self.modeSwitch.on && indexPath.row == 1)));
+                         ((self.modeSwitch.on && indexPath.row == 3) || (!self.modeSwitch.on && indexPath.row == 2)));
     BOOL isResetButton = (indexPath.section == HRSettingsSectionReset);
     BOOL isAboutButton = (indexPath.section == HRSettingsSectionAbout);
     
@@ -754,7 +781,7 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
         case HRSettingsSectionAuthDetails: {
             if (self.modeSwitch.on && indexPath.row == 3) {
                 [self performLogin];
-            } else if (!self.modeSwitch.on && indexPath.row == 1) {
+            } else if (!self.modeSwitch.on && indexPath.row == 2) {
                 [self launchPublicAuthModule];
             }
             break;
@@ -840,6 +867,67 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
                                         }];
 }
 
+#pragma mark - HUD-оверлей для AnubisSolver
+
+- (void)showAnubisHUDWithText:(NSString *)text
+{
+    if (self.anubisOverlayView) {
+        return;
+    }
+    
+    UIView *container = self.navigationController ? self.navigationController.view : self.view;
+    UIView *overlay = [[UIView alloc] initWithFrame:container.bounds];
+    overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    overlay.backgroundColor = [UIColor colorWithWhite:0.0f alpha:0.45f];
+    overlay.userInteractionEnabled = YES;
+    
+    CGFloat boxW = 220.0f;
+    CGFloat boxH = 110.0f;
+    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(floorf((overlay.bounds.size.width - boxW) / 2.0f),
+                                                           floorf((overlay.bounds.size.height - boxH) / 2.0f),
+                                                           boxW,
+                                                           boxH)];
+    box.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+    UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    box.backgroundColor = [UIColor colorWithWhite:0.10f alpha:0.92f];
+    box.layer.cornerRadius = 12.0f;
+    box.layer.masksToBounds = YES;
+    box.layer.borderWidth = 1.0f;
+    box.layer.borderColor = [UIColor colorWithWhite:1.0f alpha:0.15f].CGColor;
+    
+    UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    spinner.center = CGPointMake(floorf(boxW / 2.0f), 38.0f);
+    [spinner startAnimating];
+    [box addSubview:spinner];
+    
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(12.0f, 66.0f, boxW - 24.0f, 34.0f)];
+    label.backgroundColor = [UIColor clearColor];
+    label.textColor = [UIColor whiteColor];
+    label.font = [UIFont boldSystemFontOfSize:13.0f];
+    label.textAlignment = NSTextAlignmentCenter;
+    label.numberOfLines = 2;
+    label.text = text ?: @"Проходим проверку Anubis...";
+    [box addSubview:label];
+    
+    [overlay addSubview:box];
+    [container addSubview:overlay];
+    
+    self.anubisOverlayView = overlay;
+    self.anubisSpinner = spinner;
+}
+
+- (void)hideAnubisHUD
+{
+    if (self.anubisSpinner) {
+        [self.anubisSpinner stopAnimating];
+        self.anubisSpinner = nil;
+    }
+    if (self.anubisOverlayView) {
+        [self.anubisOverlayView removeFromSuperview];
+        self.anubisOverlayView = nil;
+    }
+}
+
 #pragma mark - Запуск выделенного модуля авторизации (Публичный режим)
 
 - (void)launchPublicAuthModule
@@ -851,6 +939,40 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
     self.publicDomainField.text = [HRHTTPClient sharedClient].baseURLString;
     [[NSUserDefaults standardUserDefaults] synchronize];
     
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    BOOL useAnubis = ([defaults objectForKey:kHRUseAnubisSolverKey] == nil) ? YES : [defaults boolForKey:kHRUseAnubisSolverKey];
+    
+    if (useAnubis) {
+        // Нативный режим: НЕ открываем UIWebView, показываем HUD-оверлей и решаем Anubis напрямую
+        [self showAnubisHUDWithText:@"Проходим проверку Anubis..."];
+        
+        NSString *urlString = [HRHTTPClient sharedClient].baseURLString;
+        NSURL *targetURL = [NSURL URLWithString:urlString];
+        NSString *ua = [HRHTTPClient sharedClient].customUserAgent ?: kHRPublicUserAgent;
+        
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            BOOL solved = [AnubisSolver passURL:targetURL userAgent:ua];
+            BOOL hasSession = [[HRHTTPClient sharedClient] hasSessionCookies];
+            
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self hideAnubisHUD];
+                
+                if (solved && hasSession) {
+                    [[NSNotificationCenter defaultCenter] postNotificationName:@"HRNeedReloadCatalogNotification" object:nil];
+                    [self showAlertTitle:@"Успех" message:@"Проверка Anubis пройдена нативно. Сессия получена."];
+                } else if (solved) {
+                    [[NSNotificationCenter defaultCenter] postNotificationName:@"HRNeedReloadCatalogNotification" object:nil];
+                    [self showAlertTitle:@"Готово" message:@"Проверка пройдена, но сессионные cookies не обнаружены. Проверьте консоль."];
+                } else {
+                    [self showAlertTitle:@"Ошибка AnubisSolver"
+                                 message:@"Не удалось пройти проверку нативно. Выключите тумблер AnubisSolver, чтобы использовать Web Port (WK26)."];
+                }
+            });
+        });
+        return;
+    }
+    
+    // Режим Web Port (WK26): открываем UIWebView как раньше
     HRPublicAuthViewController *authVC = [[HRPublicAuthViewController alloc] init];
     authVC.targetURLString = [HRHTTPClient sharedClient].baseURLString;
     
@@ -911,6 +1033,7 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
         self.passwordField.text = @"";
         self.publicDomainField.text = @"https://rezka.ag";
         self.modeSwitch.on = YES;
+        self.anubisSolverSwitch.on = YES;
         self.autoPlaySwitch.on = NO;
         self.backgroundDownloadSwitch.on = NO;
         [self.tableView reloadData];

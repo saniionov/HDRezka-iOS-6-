@@ -2,10 +2,12 @@
 #import "HRDatabase.h"
 #import "HRDownloadManager.h"
 #import "HRImageCache.h"
+#import "AnubisSolver.h"
 
 static NSString * const kHRStoredAuthModeKey = @"HRStoredAuthModeKey";
 NSString * const kHRPersonalBaseURLKey = @"HR_PERSONAL_MIRROR_DOMAIN";
 NSString * const kHRPublicBaseURLKey = @"HR_PUBLIC_MIRROR_DOMAIN";
+NSString * const kHRUseAnubisSolverKey = @"HR_USE_ANUBIS_SOLVER";
 static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
 
 @interface HRHTTPClient ()
@@ -243,7 +245,6 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
 
 - (BOOL)performFullApplicationResetWithErrorMessage:(NSString **)outErrorMessage
 {
-    // 1. Закрываем SQLite перед удалением файла базы
     HRDatabase *database = [HRDatabase sharedDatabase];
     if (![database closeDatabase]) {
         if (outErrorMessage) {
@@ -252,7 +253,6 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
         return NO;
     }
     
-    // 2. Останавливаем активные загрузки и удаляем папку загрузок
     if (![[HRDownloadManager sharedManager] clearAllDownloads]) {
         [database setupDatabase];
         if (outErrorMessage) {
@@ -261,7 +261,6 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
         return NO;
     }
     
-    // 3. Удаляем файл базы данных SQLite
     NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
     NSString *docDir = ([paths count] > 0) ? [paths objectAtIndex:0] : nil;
     NSString *dbPath = [docDir stringByAppendingPathComponent:@"hdrezka_storage.sqlite"];
@@ -277,10 +276,8 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
         return NO;
     }
     
-    // 4. Переоткрываем чистую базу данных
     [database setupDatabase];
     
-    // 5. Очищаем NSUserDefaults
     NSString *appDomain = [[NSBundle mainBundle] bundleIdentifier];
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     if (appDomain) {
@@ -288,7 +285,6 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
     }
     [defaults synchronize];
     
-    // 6. Очищаем все cookies и кэш изображений
     NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
     for (NSHTTPCookie *cookie in [storage cookies]) {
         [storage deleteCookie:cookie];
@@ -296,7 +292,6 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
     
     [[HRImageCache sharedCache] clearCache];
     
-    // 7. Восстанавливаем дефолтное состояние клиента
     self.authMode = HRAuthModePersonal;
     self.baseURLString = @"https://rezka.fi";
     self.customUserAgent = kHRPublicUserAgent;
@@ -402,12 +397,68 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
         [request setValue:[NSString stringWithFormat:@"%lu", (unsigned long)[bodyData length]] forHTTPHeaderField:@"Content-Length"];
     }
     
+    BOOL isPublicMode = (self.authMode == HRAuthModePublic);
+    
     [self.networkQueue addOperationWithBlock:^{
         NSURLResponse *response = nil;
         NSError *error = nil;
         NSData *data = [NSURLConnection sendSynchronousRequest:request
                                              returningResponse:&response
                                                          error:&error];
+        
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        BOOL useAnubis = ([defaults objectForKey:kHRUseAnubisSolverKey] == nil) ? YES : [defaults boolForKey:kHRUseAnubisSolverKey];
+        
+        if (isPublicMode && useAnubis && data && !error) {
+            NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+            if (html && [AnubisSolver challengeIn:html] != nil) {
+                NSLog(@"[HRHTTPClient] Challenge detected on %@ | ua=%@", [targetURL absoluteString], uaToSend);
+                BOOL solved = [AnubisSolver passURL:targetURL userAgent:uaToSend];
+                NSLog(@"[HRHTTPClient] AnubisSolver solved=%d", solved);
+                if (solved) {
+                    NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+                    NSMutableArray *refreshed = [NSMutableArray array];
+                    NSArray *newUrlCookies = [storage cookiesForURL:targetURL];
+                    if (newUrlCookies) {
+                        [refreshed addObjectsFromArray:newUrlCookies];
+                    }
+                    for (NSHTTPCookie *c in [storage cookies]) {
+                        if (![refreshed containsObject:c] && [self isCookieDomain:c.domain matchesHost:targetHost]) {
+                            [refreshed addObject:c];
+                        }
+                    }
+                    if ([refreshed count] > 0) {
+                        NSDictionary *headers = [NSHTTPCookie requestHeaderFieldsWithCookies:refreshed];
+                        NSString *cookieStr = [headers objectForKey:@"Cookie"];
+                        if (cookieStr && [cookieStr length] > 0) {
+                            [request setValue:cookieStr forHTTPHeaderField:@"Cookie"];
+                        }
+                    }
+                    NSLog(@"[HRHTTPClient] Repeating request %@ with %lu cookies", [targetURL path], (unsigned long)[refreshed count]);
+                    
+                    response = nil;
+                    error = nil;
+                    data = [NSURLConnection sendSynchronousRequest:request
+                                                 returningResponse:&response
+                                                             error:&error];
+                    
+                    NSHTTPURLResponse *retryHTTP = (NSHTTPURLResponse *)response;
+                    BOOL stillChallenge = NO;
+                    if (data) {
+                        NSString *retryHtml = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+                        if (retryHtml && [AnubisSolver challengeIn:retryHtml] != nil) {
+                            stillChallenge = YES;
+                        }
+                    }
+                    NSLog(@"[HRHTTPClient] RETRY result status=%ld len=%lu stillChallenge=%d err=%@",
+                          (long)[retryHTTP statusCode],
+                          (unsigned long)[data length],
+                          stillChallenge,
+                          error);
+                }
+            }
+        }
+        
         NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) {
@@ -419,7 +470,6 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
 
 - (NSString *)percentEscapeString:(NSString *)string
 {
-    // Добавлен знак '%' в список обязательного экранирования для безопасности form-urlencoded
     return (__bridge_transfer NSString *)CFURLCreateStringByAddingPercentEscapes(
                                                                                  kCFAllocatorDefault,
                                                                                  (__bridge CFStringRef)string,

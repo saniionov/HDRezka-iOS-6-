@@ -4,6 +4,7 @@
 
 extern NSString * const kHRPersonalBaseURLKey;
 extern NSString * const kHRPublicBaseURLKey;
+extern NSString * const kHRUseAnubisSolverKey;
 
 typedef NS_ENUM(NSInteger, HRAuthMode) {
     HRAuthModePersonal = 0,
