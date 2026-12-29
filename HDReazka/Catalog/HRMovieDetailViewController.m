@@ -7,6 +7,7 @@
 #import "HRTheme.h"
 #import "HRSelectionSheet.h"
 #import "HRMenuGradientCell.h"
+#import "HRMovieHeaderView.h"
 #import "HRM3UExporter.h"
 #import "HRGestureMoviePlayerViewController.h"
 #import <MediaPlayer/MediaPlayer.h>
@@ -31,44 +32,12 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     HRDetailSectionDownload
 };
 
-#pragma mark - Кастомная шапка для выступающих кнопок (iPad hitTest Fix)
-
-@interface HROverflowHeaderView : UIView
-@end
-
-@implementation HROverflowHeaderView
-
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event
-{
-    for (UIView *subview in [self.subviews reverseObjectEnumerator]) {
-        if (subview.userInteractionEnabled && !subview.hidden && subview.alpha > 0.01f) {
-            CGPoint subPoint = [subview convertPoint:point fromView:self];
-            if (CGRectContainsPoint(subview.bounds, subPoint)) {
-                UIView *hit = [subview hitTest:subPoint withEvent:event];
-                if (hit) return hit;
-            }
-        }
-    }
-    return [super hitTest:point withEvent:event];
-}
-
-@end
-
 #pragma mark - Контроллер карточки фильма
 
 @interface HRMovieDetailViewController () <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate, HRSelectionSheetDelegate, HRGestureMoviePlayerDelegate>
 
 @property (nonatomic, strong) UITableView *tableView;
-@property (nonatomic, strong) UIImageView *posterImageView;
-@property (nonatomic, strong) UILabel *titleLabel;
-@property (nonatomic, strong) UIButton *favoriteButton;
-
-@property (nonatomic, strong) UIButton *padPlayButton;
-@property (nonatomic, strong) UIButton *padDownloadButton;
-
-@property (nonatomic, strong) UIView *descriptionBlurContainer;
-@property (nonatomic, strong) UITextView *descriptionTextView;
-
+@property (nonatomic, strong) HRMovieHeaderView *headerView;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) HRM3UExporter *m3uExporter;
 @property (nonatomic, strong) NSMutableArray *translators;
@@ -221,154 +190,38 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         self.tableView.rowHeight = targetRowHeight;
     }
     
-    CGFloat posterW = isPad ? 250.0f : 110.0f;
-    CGFloat posterH = isPad ? 365.0f : 160.0f;
-    CGFloat pad = isPad ? 28.0f : 12.0f;
-    CGFloat favBtnH = isPad ? 42.0f : 30.0f;
-    CGFloat actionBtnH = 50.0f;
-    CGFloat actionGap = 10.0f;
+    // Описание уже могло загрузиться: при повороте переносим его в новую шапку
+    HRMovieHeaderView *headerView = [[HRMovieHeaderView alloc] initWithWidth:self.view.bounds.size.width
+                                                                       title:self.movie.title
+                                                             descriptionText:self.headerView.descriptionText];
+    self.headerView = headerView;
     
-    self.posterImageView = [[UIImageView alloc] initWithFrame:CGRectMake(pad, pad, posterW, posterH)];
-    self.posterImageView.contentMode = UIViewContentModeScaleAspectFill;
-    self.posterImageView.clipsToBounds = YES;
-    self.posterImageView.backgroundColor = [UIColor colorWithWhite:0.15f alpha:1.0f];
-    self.posterImageView.layer.cornerRadius = isPad ? 8.0f : 3.0f;
+    [headerView.favoriteButton addTarget:self action:@selector(toggleFavorite:) forControlEvents:UIControlEventTouchUpInside];
+    [headerView.playButton addTarget:self action:@selector(playCurrentVideoInPlayer) forControlEvents:UIControlEventTouchUpInside];
+    [headerView.downloadButton addTarget:self action:@selector(showExportMenu) forControlEvents:UIControlEventTouchUpInside];
+    [self updateFavoriteButtonStyle];
+    [self updatePadPlayButtonTitle];
     
     if (self.movie.posterURLString && [self.movie.posterURLString length] > 0) {
         [[HRImageCache sharedCache] loadImageForURLString:self.movie.posterURLString completion:^(UIImage *image) {
             if (image) {
-                self.posterImageView.image = image;
+                // Пока постер загружался, шапку могли собрать заново
+                self.headerView.posterImageView.image = image;
             }
         }];
     }
-    
-    self.favoriteButton = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.favoriteButton.frame = CGRectMake(pad, pad + posterH + 10.0f, posterW, favBtnH);
-    self.favoriteButton.backgroundColor = [UIColor colorWithRed:0.18 green:0.18 blue:0.18 alpha:1.0];
-    self.favoriteButton.layer.cornerRadius = isPad ? 8.0f : 5.0f;
-    self.favoriteButton.layer.borderWidth = 0.0f;
-    self.favoriteButton.titleLabel.font = [UIFont boldSystemFontOfSize:(isPad ? 15.0f : 12.0f)];
-    [self updateFavoriteButtonStyle];
-    [self.favoriteButton addTarget:self action:@selector(toggleFavorite:) forControlEvents:UIControlEventTouchUpInside];
-    
-    if (isPad) {
-        CGFloat actionTopGap = 20.0f;
-        CGFloat playY = pad + posterH + 10.0f + favBtnH + actionTopGap;
-        self.padPlayButton = [UIButton buttonWithType:UIButtonTypeCustom];
-        self.padPlayButton.frame = CGRectMake(pad, playY, posterW, actionBtnH);
-        self.padPlayButton.backgroundColor = [UIColor colorWithRed:0.449f green:0.030f blue:0.047f alpha:1.0f];
-        self.padPlayButton.layer.cornerRadius = 12.0f;
-        self.padPlayButton.layer.masksToBounds = YES;
-        self.padPlayButton.titleLabel.font = [UIFont boldSystemFontOfSize:16.0f];
-        [self.padPlayButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        [self.padPlayButton setImage:[HRTheme playIconWithColor:[UIColor whiteColor] size:CGSizeMake(20.0f, 20.0f)] forState:UIControlStateNormal];
-        self.padPlayButton.imageEdgeInsets = UIEdgeInsetsMake(0, -8, 0, 8);
-        [self.padPlayButton addTarget:self action:@selector(playCurrentVideoInPlayer) forControlEvents:UIControlEventTouchUpInside];
-        
-        CGFloat dlY = playY + actionBtnH + actionGap;
-        self.padDownloadButton = [UIButton buttonWithType:UIButtonTypeCustom];
-        self.padDownloadButton.frame = CGRectMake(pad, dlY, posterW, actionBtnH);
-        self.padDownloadButton.backgroundColor = [UIColor colorWithRed:0.150f green:0.150f blue:0.161f alpha:1.0f];
-        self.padDownloadButton.layer.cornerRadius = 12.0f;
-        self.padDownloadButton.layer.masksToBounds = YES;
-        self.padDownloadButton.titleLabel.font = [UIFont boldSystemFontOfSize:16.0f];
-        [self.padDownloadButton setTitleColor:[UIColor colorWithWhite:0.92f alpha:1.0f] forState:UIControlStateNormal];
-        [self.padDownloadButton setTitle:@"Скачать / Плейлист" forState:UIControlStateNormal];
-        [self.padDownloadButton setImage:[HRTheme downloadIconWithColor:[UIColor colorWithWhite:0.92f alpha:1.0f] size:CGSizeMake(20.0f, 20.0f)] forState:UIControlStateNormal];
-        self.padDownloadButton.imageEdgeInsets = UIEdgeInsetsMake(0, -8, 0, 8);
-        [self.padDownloadButton addTarget:self action:@selector(showExportMenu) forControlEvents:UIControlEventTouchUpInside];
-        
-        [self updatePadPlayButtonTitle];
-    } else {
-        self.padPlayButton = nil;
-        self.padDownloadButton = nil;
-    }
-    
-    CGFloat textLeft = pad + posterW + (isPad ? 20.0f : 10.0f);
-    CGFloat textWidth = self.view.bounds.size.width - textLeft - pad;
-    CGFloat titleH = isPad ? 68.0f : 42.0f;
-    
-    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(textLeft, pad, textWidth, titleH)];
-    self.titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.titleLabel.font = [UIFont boldSystemFontOfSize:(isPad ? 25.0f : 15.0f)];
-    self.titleLabel.textColor = [UIColor whiteColor];
-    self.titleLabel.backgroundColor = [UIColor clearColor];
-    self.titleLabel.numberOfLines = 2;
-    self.titleLabel.text = self.movie.title;
-    
-    CGFloat descY = pad + titleH + (isPad ? 10.0f : 4.0f);
-    CGFloat descBottom = isPad ? (pad + posterH) : (pad + posterH + 10.0f + favBtnH);
-    CGFloat descH = descBottom - descY;
-    
-    if (descH < 100.0f) descH = 100.0f;
-    
-    CGFloat headerH = descY + descH + (isPad ? 6.0f : 12.0f);
-    
-    HROverflowHeaderView *headerView = [[HROverflowHeaderView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, self.view.bounds.size.width, headerH)];
-    headerView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    headerView.backgroundColor = [UIColor clearColor];
-    
-    [headerView addSubview:self.posterImageView];
-    [headerView addSubview:self.favoriteButton];
-    if (isPad) {
-        [headerView addSubview:self.padPlayButton];
-        [headerView addSubview:self.padDownloadButton];
-    }
-    [headerView addSubview:self.titleLabel];
-    
-    self.descriptionBlurContainer = [[UIView alloc] initWithFrame:CGRectMake(textLeft, descY, textWidth, descH)];
-    self.descriptionBlurContainer.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.descriptionBlurContainer.layer.cornerRadius = isPad ? 8.0f : 6.0f;
-    self.descriptionBlurContainer.layer.masksToBounds = YES;
-    self.descriptionBlurContainer.backgroundColor = [UIColor colorWithRed:0.10f green:0.10f blue:0.11f alpha:0.95f];
-    
-    CGFloat screenScale = [UIScreen mainScreen].scale;
-    self.descriptionBlurContainer.layer.borderWidth = (screenScale >= 2.0f) ? 0.5f : 1.0f;
-    self.descriptionBlurContainer.layer.borderColor = [UIColor colorWithWhite:1.0f alpha:0.10f].CGColor;
-    
-    CGFloat innerPadX = isPad ? 12.0f : 6.0f;
-    CGFloat safeTextW = (textWidth - (innerPadX * 2.0f) > 0.0f) ? (textWidth - (innerPadX * 2.0f)) : textWidth;
-    CGRect textFrame = CGRectMake(innerPadX, 0.0f, safeTextW, descH);
-    
-    NSString *existingDesc = self.descriptionTextView.text;
-    self.descriptionTextView = [[UITextView alloc] initWithFrame:textFrame];
-    self.descriptionTextView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.descriptionTextView.backgroundColor = [UIColor clearColor];
-    self.descriptionTextView.textColor = [UIColor colorWithWhite:0.92f alpha:1.0f];
-    self.descriptionTextView.font = [UIFont systemFontOfSize:(isPad ? 17.0f : 12.0f)];
-    self.descriptionTextView.editable = NO;
-    self.descriptionTextView.scrollEnabled = YES;
-    self.descriptionTextView.alwaysBounceVertical = NO;
-    self.descriptionTextView.alwaysBounceHorizontal = NO;
-    self.descriptionTextView.showsHorizontalScrollIndicator = NO;
-    self.descriptionTextView.showsVerticalScrollIndicator = YES;
-    self.descriptionTextView.contentInset = UIEdgeInsetsMake(isPad ? 10.0f : 6.0f, 0.0f, isPad ? 10.0f : 6.0f, 0.0f);
-    self.descriptionTextView.text = ([existingDesc length] > 0) ? existingDesc : @"Загрузка описания...";
-    
-    [self.descriptionBlurContainer addSubview:self.descriptionTextView];
-    [headerView addSubview:self.descriptionBlurContainer];
     
     self.tableView.tableHeaderView = headerView;
 }
 
 - (void)updatePadPlayButtonTitle
 {
-    if (self.padPlayButton) {
-        NSString *title = ([self.currentStreams count] > 0) ? @"Смотреть онлайн" : @"Загрузка потока...";
-        [self.padPlayButton setTitle:title forState:UIControlStateNormal];
-    }
+    [self.headerView setStreamReady:([self.currentStreams count] > 0)];
 }
 
 - (void)updateFavoriteButtonStyle
 {
-    BOOL isFav = [[HRDatabase sharedDatabase] isFavorite:self.movie.movieId];
-    if (isFav) {
-        [self.favoriteButton setTitle:@"★ В избранном" forState:UIControlStateNormal];
-        [self.favoriteButton setTitleColor:[UIColor colorWithRed:0.90 green:0.18 blue:0.18 alpha:1.0] forState:UIControlStateNormal];
-    } else {
-        [self.favoriteButton setTitle:@"☆ В избранное" forState:UIControlStateNormal];
-        [self.favoriteButton setTitleColor:[UIColor colorWithWhite:0.75 alpha:1.0] forState:UIControlStateNormal];
-    }
+    [self.headerView setFavorite:[[HRDatabase sharedDatabase] isFavorite:self.movie.movieId]];
 }
 
 - (void)toggleFavorite:(UIButton *)sender
@@ -412,8 +265,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                      self.defaultTranslatorId = defaultTranslatorId;
                                      self.canFallBackToFreeTranslator = YES;
                                      self.previousSelection = nil;
-                                     self.descriptionTextView.text = ([descriptionText length] > 0) ? descriptionText : @"Описание отсутствует.";
-                                     [self.descriptionTextView setContentOffset:CGPointZero animated:NO];
+                                     [self.headerView showDescriptionText:descriptionText];
                                      
                                      [self.translators removeAllObjects];
                                      if (translators) {
@@ -1170,8 +1022,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 // Меню показываем из основного view, а на iPad направляем на кнопку «Скачать / Плейлист»
 - (CGRect)playlistMenuAnchorRect
 {
-    if (self.padDownloadButton.superview) {
-        return [self.view convertRect:self.padDownloadButton.bounds fromView:self.padDownloadButton];
+    UIButton *downloadButton = self.headerView.downloadButton;
+    if (downloadButton.superview) {
+        return [self.view convertRect:downloadButton.bounds fromView:downloadButton];
     }
     return self.view.bounds;
 }

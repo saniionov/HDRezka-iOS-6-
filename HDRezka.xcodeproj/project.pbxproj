@@ -10,6 +10,7 @@
 		220FE479308679FC00C97E1F /* HRDatabase.m in Sources */ = {isa = PBXBuildFile; fileRef = 220FE478308679FC00C97E1F /* HRDatabase.m */; };
 		220FE47C30867D0700C97E1F /* HRLocalListViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 220FE47B30867D0700C97E1F /* HRLocalListViewController.m */; };
 		22F5A08230F8000000080001 /* HRMenuGradientCell.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A08130F8000000080001 /* HRMenuGradientCell.m */; };
+		22F5A09230F9000000090001 /* HRMovieHeaderView.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A09130F9000000090001 /* HRMovieHeaderView.m */; };
 		222C63C33089F4750042BE73 /* HRMovieCell.m in Sources */ = {isa = PBXBuildFile; fileRef = 222C63C23089F4750042BE73 /* HRMovieCell.m */; };
 		222C63C93089FED70042BE73 /* HRTheme.m in Sources */ = {isa = PBXBuildFile; fileRef = 222C63C83089FED70042BE73 /* HRTheme.m */; };
 		222C63CB308A00080042BE73 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 222C63CA308A00080042BE73 /* QuartzCore.framework */; };
@@ -82,8 +83,10 @@
 		220FE478308679FC00C97E1F /* HRDatabase.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRDatabase.m; sourceTree = "<group>"; };
 		220FE47A30867D0700C97E1F /* HRLocalListViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRLocalListViewController.h; sourceTree = "<group>"; };
 		22F5A08030F8000000080001 /* HRMenuGradientCell.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRMenuGradientCell.h; sourceTree = "<group>"; };
+		22F5A09030F9000000090001 /* HRMovieHeaderView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRMovieHeaderView.h; sourceTree = "<group>"; };
 		220FE47B30867D0700C97E1F /* HRLocalListViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRLocalListViewController.m; sourceTree = "<group>"; };
 		22F5A08130F8000000080001 /* HRMenuGradientCell.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRMenuGradientCell.m; sourceTree = "<group>"; };
+		22F5A09130F9000000090001 /* HRMovieHeaderView.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRMovieHeaderView.m; sourceTree = "<group>"; };
 		222C63C13089F4750042BE73 /* HRMovieCell.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRMovieCell.h; sourceTree = SOURCE_ROOT; };
 		222C63C23089F4750042BE73 /* HRMovieCell.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRMovieCell.m; sourceTree = SOURCE_ROOT; };
 		222C63C73089FED70042BE73 /* HRTheme.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRTheme.h; sourceTree = SOURCE_ROOT; };
@@ -214,8 +217,10 @@
 				2232ECAE3086615100BCD301 /* HRMovieDetailViewController.m */,
 				220FE47A30867D0700C97E1F /* HRLocalListViewController.h */,
 				22F5A08030F8000000080001 /* HRMenuGradientCell.h */,
+				22F5A09030F9000000090001 /* HRMovieHeaderView.h */,
 				220FE47B30867D0700C97E1F /* HRLocalListViewController.m */,
 				22F5A08130F8000000080001 /* HRMenuGradientCell.m */,
+				22F5A09130F9000000090001 /* HRMovieHeaderView.m */,
 			);
 			path = Catalog;
 			sourceTree = "<group>";
@@ -550,6 +555,7 @@
 				220FE479308679FC00C97E1F /* HRDatabase.m in Sources */,
 				220FE47C30867D0700C97E1F /* HRLocalListViewController.m in Sources */,
 				22F5A08230F8000000080001 /* HRMenuGradientCell.m in Sources */,
+				22F5A09230F9000000090001 /* HRMovieHeaderView.m in Sources */,
 				22DD1A0B308942170026D092 /* HRSettingsViewController.m in Sources */,
 				222C63C33089F4750042BE73 /* HRMovieCell.m in Sources */,
 				222C63C93089FED70042BE73 /* HRTheme.m in Sources */,
