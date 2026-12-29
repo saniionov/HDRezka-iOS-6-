@@ -2,7 +2,18 @@
 
 @class HRMovie;
 
+// Домен и коды ошибок, которые возвращает HRStreamResolver
+extern NSString * const HRStreamResolverErrorDomain;
+
+typedef NS_ENUM(NSInteger, HRStreamResolverErrorCode) {
+    HRStreamResolverErrorBadRequest = -1,      // нет данных для запроса
+    HRStreamResolverErrorBadResponse = -2,     // ответ сервера не разобран
+    HRStreamResolverErrorServerRefused = -3,   // success = false
+    HRStreamResolverErrorNoStreams = -4        // ответ успешный, но ссылок на видео нет
+};
+
 // Блок для парсинга страницы фильма/сериала
+// translators: словари с ключами id, name и premium (NSNumber BOOL)
 typedef void (^HRMoviePageDetailsCompletionBlock)(NSString *descriptionText,
 BOOL isSeries,
 NSArray *translators,

@@ -3,6 +3,21 @@
 #import "HRMovie.h"
 #import "HRCatalogParser.h"
 
+NSString * const HRStreamResolverErrorDomain = @"HRStreamResolver";
+
+// Сервер присылает null или false вместо строки, если значения нет (например, у премиальных озвучек)
+static NSString *HRStringOrNil(id value)
+{
+    return [value isKindOfClass:[NSString class]] ? (NSString *)value : nil;
+}
+
+static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *message)
+{
+    return [NSError errorWithDomain:HRStreamResolverErrorDomain
+                               code:code
+                           userInfo:@{NSLocalizedDescriptionKey: message}];
+}
+
 @implementation HRStreamResolver
 
 #pragma mark - 1. Полная загрузка и разбор страницы фильма/сериала
@@ -12,7 +27,7 @@
 {
     if (!movie || !movie.detailURLString || [movie.detailURLString length] == 0) {
         if (completion) {
-            NSError *err = [NSError errorWithDomain:@"HRStreamResolver" code:-1 userInfo:@{NSLocalizedDescriptionKey: @"Пустой URL карточки фильма"}];
+            NSError *err = HRResolverError(HRStreamResolverErrorBadRequest, @"Пустой URL карточки фильма");
             completion(nil, NO, @[], @[], 0, err);
         }
         return;
@@ -94,9 +109,14 @@
             }
             
             if (!exists) {
+                // Премиальные озвучки сайт помечает классом b-prem_translator в самом теге
+                NSRange openingTagRange = NSMakeRange(m.range.location, [m rangeAtIndex:2].location - m.range.location);
+                BOOL isPremium = ([html rangeOfString:@"b-prem_translator" options:NSCaseInsensitiveSearch range:openingTagRange].location != NSNotFound);
+                
                 [translators addObject:@{
                  @"id": @(currentId),
-                 @"name": ([cleanTitle length] > 0 ? cleanTitle : @"Озвучка")
+                 @"name": ([cleanTitle length] > 0 ? cleanTitle : @"Озвучка"),
+                 @"premium": @(isPremium)
                  }];
             }
         }
@@ -120,7 +140,8 @@
         if ([translators count] == 0 && defaultTranslatorId > 0) {
             [translators addObject:@{
              @"id": @(defaultTranslatorId),
-             @"name": @"Оригинал / По умолчанию"
+             @"name": @"Оригинал / По умолчанию",
+             @"premium": @(NO)
              }];
         }
         
@@ -141,6 +162,8 @@
 + (NSArray *)parseSeasonsFromHTML:(NSString *)seasonsHTML episodesHTML:(NSString *)episodesHTML
 {
     NSMutableArray *seasonsData = [NSMutableArray array];
+    seasonsHTML = HRStringOrNil(seasonsHTML);
+    episodesHTML = HRStringOrNil(episodesHTML);
     if (!seasonsHTML) return seasonsData;
     
     NSRegularExpression *seasonRegex = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+data-(?:tab|season)(?:_sub)?_id=['\"](\\d+)['\"][^>]*>([\\s\\S]*?)</[^>]+>"
@@ -237,7 +260,7 @@
                     completion:(HRStreamCompletionBlock)completion
 {
     if (!movieId || [movieId length] == 0) {
-        if (completion) completion(nil, nil, nil, [NSError errorWithDomain:@"HRStreamResolver" code:-1 userInfo:nil]);
+        if (completion) completion(nil, nil, nil, HRResolverError(HRStreamResolverErrorBadRequest, @"Не удалось определить ID фильма."));
         return;
     }
     
@@ -264,20 +287,23 @@
         NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonErr];
         
         if (jsonErr || !json || ![json isKindOfClass:[NSDictionary class]]) {
-            if (completion) completion(nil, nil, nil, [NSError errorWithDomain:@"HRStreamResolver" code:-2 userInfo:@{NSLocalizedDescriptionKey: @"Некорректный ответ сервера."}]);
+            if (completion) completion(nil, nil, nil, HRResolverError(HRStreamResolverErrorBadResponse, @"Некорректный ответ сервера."));
             return;
         }
         
-        BOOL success = [[json objectForKey:@"success"] boolValue];
-        if (!success) {
-            if (completion) completion(nil, nil, nil, [NSError errorWithDomain:@"HRStreamResolver" code:-3 userInfo:@{NSLocalizedDescriptionKey: @"Сервер вернул success=false"}]);
+        NSString *serverMessage = [HRCatalogParser stringByStrippingTags:HRStringOrNil([json objectForKey:@"message"])];
+        serverMessage = [serverMessage stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        
+        if (![self isSuccessfulResponse:json]) {
+            NSString *message = ([serverMessage length] > 0) ? serverMessage : @"Сервер отклонил запрос.";
+            if (completion) completion(nil, nil, nil, HRResolverError(HRStreamResolverErrorServerRefused, message));
             return;
         }
         
-        NSString *urlStr = [json objectForKey:@"url"];
-        NSString *subStr = [json objectForKey:@"subtitle"];
-        NSString *episodesHTML = [json objectForKey:@"episodes"];
-        NSString *seasonsHTML = [json objectForKey:@"seasons"];
+        NSString *urlStr = HRStringOrNil([json objectForKey:@"url"]);
+        NSString *subStr = HRStringOrNil([json objectForKey:@"subtitle"]);
+        NSString *episodesHTML = HRStringOrNil([json objectForKey:@"episodes"]);
+        NSString *seasonsHTML = HRStringOrNil([json objectForKey:@"seasons"]);
         
         NSDictionary *streams = [self parseStreamsFromRawURLString:urlStr];
         NSArray *updatedSeasons = nil;
@@ -286,8 +312,21 @@
             updatedSeasons = [self parseSeasonsFromHTML:seasonsHTML episodesHTML:episodesHTML];
         }
         
+        if ([streams count] == 0 && [updatedSeasons count] == 0) {
+            NSString *message = ([serverMessage length] > 0) ? serverMessage : @"Сервер не вернул ссылки на видео.";
+            if (completion) completion(nil, nil, nil, HRResolverError(HRStreamResolverErrorNoStreams, message));
+            return;
+        }
+        
         if (completion) completion(streams, subStr, updatedSeasons, nil);
     }];
+}
+
++ (BOOL)isSuccessfulResponse:(id)json
+{
+    if (![json isKindOfClass:[NSDictionary class]]) return NO;
+    id success = [json objectForKey:@"success"];
+    return [success respondsToSelector:@selector(boolValue)] && [success boolValue];
 }
 
 #pragma mark - 4. Получение полного сезона (для скачивания / M3U)
@@ -328,8 +367,8 @@
             [[HRHTTPClient sharedClient] POST:@"/ajax/get_cdn_series/" parameters:params completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
                 if (data && !error) {
                     NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-                    if ([[json objectForKey:@"success"] boolValue]) {
-                        NSString *urlStr = [json objectForKey:@"url"];
+                    if ([self isSuccessfulResponse:json]) {
+                        NSString *urlStr = HRStringOrNil([json objectForKey:@"url"]);
                         NSDictionary *streams = [self parseStreamsFromRawURLString:urlStr];
                         if (streams && [streams count] > 0) {
                             NSString *targetQ = [self bestQualityKeyFromStreams:streams preferredQuality:preferredQuality];
@@ -429,7 +468,8 @@
 + (NSDictionary *)parseStreamsFromRawURLString:(NSString *)rawString
 {
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
-    if (!rawString || [rawString length] == 0) return result;
+    rawString = HRStringOrNil(rawString);
+    if ([rawString length] == 0) return result;
     
     NSString *trashPattern = @"\\/\\/([a-zA-Z0-9]{2,10})\\.([a-zA-Z0-9]{2,10})\\.([a-zA-Z0-9]{2,10})\\.([a-zA-Z0-9]{2,10})\\/";
     NSString *cleanString = [self removeTrashStrings:rawString usingPattern:trashPattern];
@@ -456,7 +496,8 @@
             }
             finalURL = [finalURL stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
             
-            if (quality && finalURL) {
+            // Недоступное качество сервер может отдать пустым или словом null
+            if ([finalURL length] > 0 && ![finalURL isEqualToString:@"null"] && ![finalURL isEqualToString:@"false"]) {
                 [result setObject:finalURL forKey:quality];
             }
         }

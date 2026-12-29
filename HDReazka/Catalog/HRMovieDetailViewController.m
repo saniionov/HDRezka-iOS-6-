@@ -257,6 +257,12 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 @property (nonatomic, assign) NSUInteger streamRequestGeneration;
 @property (nonatomic, assign) NSUInteger detailRequestGeneration;
 
+// Последний рабочий выбор: к нему возвращаемся, если новая озвучка не дала ссылок
+@property (nonatomic, strong) NSDictionary *previousSelection;
+@property (nonatomic, assign) NSInteger defaultTranslatorId;
+// Разрешает один раз сменить недоступную озвучку из истории на обычную
+@property (nonatomic, assign) BOOL canFallBackToFreeTranslator;
+
 - (void)playCurrentVideoInPlayer;
 - (void)downloadCurrentVideo;
 - (void)downloadEntireSeason;
@@ -357,6 +363,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 - (void)refreshCardTapped:(id)sender
 {
     self.streamRequestGeneration++;
+    [self restorePreviousSelection];
     self.currentStreams = nil;
     self.currentSubtitles = nil;
     [self updatePadPlayButtonTitle];
@@ -621,6 +628,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                      }
                                      
                                      self.isSeriesMovie = isSeries;
+                                     self.defaultTranslatorId = defaultTranslatorId;
+                                     self.canFallBackToFreeTranslator = YES;
+                                     self.previousSelection = nil;
                                      self.descriptionTextView.text = ([descriptionText length] > 0) ? descriptionText : @"Описание отсутствует.";
                                      [self.descriptionTextView setContentOffset:CGPointZero animated:NO];
                                      
@@ -669,7 +679,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                      [self updatePadPlayButtonTitle];
                                      
                                      [self.tableView reloadData];
-                                     [self saveCurrentHistory];
                                      [self requestVideoStreams];
                                  }];
 }
@@ -747,10 +756,11 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                           self.currentSubtitles = nil;
                                           [self updatePadPlayButtonTitle];
                                           [self.tableView reloadData];
+                                          [self handleStreamFailure:error];
                                           return;
                                       }
                                       
-                                      if (updatedSeasonsData) {
+                                      if ([updatedSeasonsData count] > 0) {
                                           [self.seasonsData removeAllObjects];
                                           [self.seasonsData addObjectsFromArray:updatedSeasonsData];
                                           [self normalizeSeasonAndEpisodeSelection];
@@ -771,14 +781,123 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                           self.currentStreams = streams;
                                           self.currentSubtitles = subtitles;
                                           [self syncSelectedQualityWithAvailableStreams];
+                                          
+                                          // Озвучка рабочая: теперь её можно запомнить
+                                          self.previousSelection = nil;
+                                          self.canFallBackToFreeTranslator = NO;
+                                          [self saveCurrentHistory];
+                                          
+                                          [self updatePadPlayButtonTitle];
+                                          [self.tableView reloadData];
                                       } else {
                                           self.currentStreams = nil;
                                           self.currentSubtitles = nil;
+                                          [self updatePadPlayButtonTitle];
+                                          [self.tableView reloadData];
+                                          [self handleStreamFailure:nil];
                                       }
-                                      
-                                      [self updatePadPlayButtonTitle];
-                                      [self.tableView reloadData];
                                   }];
+}
+
+#pragma mark - Недоступная озвучка
+
+- (NSDictionary *)translatorWithId:(NSInteger)translatorId
+{
+    for (NSDictionary *translator in self.translators) {
+        if ([[translator objectForKey:@"id"] integerValue] == translatorId) return translator;
+    }
+    return nil;
+}
+
+- (void)rememberPreviousSelection
+{
+    // Если предыдущая смена озвучки ещё не подтверждена, прежний рабочий выбор уже сохранён
+    if (self.previousSelection) return;
+    
+    NSMutableDictionary *selection = [NSMutableDictionary dictionary];
+    [selection setObject:@(self.selectedTranslatorId) forKey:@"translatorId"];
+    [selection setObject:@(self.selectedSeason) forKey:@"season"];
+    [selection setObject:@(self.selectedEpisode) forKey:@"episode"];
+    [selection setObject:[NSArray arrayWithArray:self.seasonsData] forKey:@"seasonsData"];
+    if (self.currentStreams) [selection setObject:self.currentStreams forKey:@"streams"];
+    if (self.currentSubtitles) [selection setObject:self.currentSubtitles forKey:@"subtitles"];
+    self.previousSelection = selection;
+}
+
+- (BOOL)restorePreviousSelection
+{
+    NSDictionary *selection = self.previousSelection;
+    if (!selection) return NO;
+    self.previousSelection = nil;
+    
+    self.selectedTranslatorId = [[selection objectForKey:@"translatorId"] integerValue];
+    self.selectedSeason = [[selection objectForKey:@"season"] integerValue];
+    self.selectedEpisode = [[selection objectForKey:@"episode"] integerValue];
+    [self.seasonsData setArray:[selection objectForKey:@"seasonsData"]];
+    self.currentStreams = [selection objectForKey:@"streams"];
+    self.currentSubtitles = [selection objectForKey:@"subtitles"];
+    return YES;
+}
+
+- (NSInteger)freeTranslatorIdExcluding:(NSInteger)excludedId
+{
+    NSInteger firstFreeId = 0;
+    for (NSDictionary *translator in self.translators) {
+        NSInteger translatorId = [[translator objectForKey:@"id"] integerValue];
+        if (translatorId == excludedId || [[translator objectForKey:@"premium"] boolValue]) continue;
+        if (translatorId == self.defaultTranslatorId) return translatorId;
+        if (firstFreeId == 0) firstFreeId = translatorId;
+    }
+    return firstFreeId;
+}
+
+- (void)handleStreamFailure:(NSError *)error
+{
+    // Карточку уже закрыли: сообщение на другом экране только запутает
+    if (!self.navigationController) return;
+    
+    NSString *failedName = [self currentTranslatorName];
+    BOOL isPremium = [[[self translatorWithId:self.selectedTranslatorId] objectForKey:@"premium"] boolValue];
+    BOOL serverHasNoStreams = (error == nil ||
+                               ([error.domain isEqualToString:HRStreamResolverErrorDomain] &&
+                                (error.code == HRStreamResolverErrorNoStreams || error.code == HRStreamResolverErrorServerRefused)));
+    
+    NSString *title = nil;
+    NSString *reason = nil;
+    if (serverHasNoStreams && isPremium) {
+        title = @"Нужен Premium";
+        reason = [NSString stringWithFormat:@"Озвучка «%@» доступна только с подпиской Premium на HDRezka.", failedName];
+    } else {
+        title = @"Видео недоступно";
+        reason = [NSString stringWithFormat:@"Не удалось получить видео в озвучке «%@». %@", failedName, error.localizedDescription ?: @"Сервер не вернул ссылки на видео."];
+    }
+    
+    // 1. Озвучку только что выбрали: возвращаем прежнюю вместе с сезонами, серией и ссылками
+    if ([self restorePreviousSelection]) {
+        [self updatePadPlayButtonTitle];
+        [self.tableView reloadData];
+        [self showSimpleAlertTitle:title message:[NSString stringWithFormat:@"%@\n\nВозвращена озвучка «%@».", reason, [self currentTranslatorName]]];
+        if ([self.currentStreams count] == 0) {
+            [self requestVideoStreams];
+        }
+        return;
+    }
+    
+    // 2. Недоступная озвучка пришла из истории: один раз пробуем обычную
+    if (serverHasNoStreams && self.canFallBackToFreeTranslator) {
+        self.canFallBackToFreeTranslator = NO;
+        NSInteger freeTranslatorId = [self freeTranslatorIdExcluding:self.selectedTranslatorId];
+        if (freeTranslatorId > 0) {
+            self.selectedTranslatorId = freeTranslatorId;
+            [self.seasonsData removeAllObjects];
+            [self.tableView reloadData];
+            [self showSimpleAlertTitle:title message:[NSString stringWithFormat:@"%@\n\nВыбрана озвучка «%@».", reason, [self currentTranslatorName]]];
+            [self requestVideoStreams];
+            return;
+        }
+    }
+    
+    [self showSimpleAlertTitle:title message:reason];
 }
 
 - (void)syncSelectedQualityWithAvailableStreams
@@ -1043,7 +1162,11 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     if ([self.translators count] == 0) return;
     NSMutableArray *names = [NSMutableArray array];
     for (NSDictionary *t in self.translators) {
-        [names addObject:[t objectForKey:@"name"]];
+        NSString *name = [t objectForKey:@"name"];
+        if ([[t objectForKey:@"premium"] boolValue]) {
+            name = [name stringByAppendingString:@" — Premium"];
+        }
+        [names addObject:name];
     }
     [self showSelectionSheetWithTitle:@"Озвучка" items:names tag:HRActionSheetTagTranslator];
 }
@@ -1134,13 +1257,13 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
             NSInteger newTranslatorId = [[t objectForKey:@"id"] integerValue];
             if (newTranslatorId == self.selectedTranslatorId) return;
             
+            [self rememberPreviousSelection];
             self.selectedTranslatorId = newTranslatorId;
             [self.seasonsData removeAllObjects];
             self.currentStreams = nil;
             self.currentSubtitles = nil;
             [self updatePadPlayButtonTitle];
             
-            [self saveCurrentHistory];
             [self.tableView reloadData];
             [self requestVideoStreams];
         }
@@ -1153,7 +1276,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
             if ([eps count] > 0) {
                 self.selectedEpisode = [[[eps objectAtIndex:0] objectForKey:@"id"] integerValue];
             }
-            [self saveCurrentHistory];
             [self.tableView reloadData];
             [self requestVideoStreams];
         }
@@ -1163,7 +1285,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         if (index < [eps count]) {
             NSDictionary *ep = [eps objectAtIndex:index];
             self.selectedEpisode = [[ep objectForKey:@"id"] integerValue];
-            [self saveCurrentHistory];
             [self.tableView reloadData];
             [self requestVideoStreams];
         }
@@ -1427,7 +1548,13 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                       action:@"get_stream"
                                   completion:^(NSDictionary *streams, NSString *subtitles, NSArray *updatedSeasonsData, NSError *error) {
                                       if (error) {
+                                          // Ссылки прежней серии к новой не подходят
+                                          weakSelf.currentStreams = nil;
+                                          weakSelf.currentSubtitles = nil;
+                                          [weakSelf updatePadPlayButtonTitle];
+                                          [weakSelf.tableView reloadData];
                                           [player hideLoadingIndicator];
+                                          [weakSelf showSimpleAlertTitle:@"Серия недоступна" message:error.localizedDescription];
                                           return;
                                       }
                                       
