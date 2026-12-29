@@ -50,6 +50,10 @@ NSError *error);
                            preferredQuality:(NSString *)preferredQuality
                                  completion:(void (^)(NSArray *resolvedEpisodes))completion;
 
+// Названия серий, на которые не пришли ссылки, или nil, если получены все
++ (NSString *)missingEpisodesTextForList:(NSArray *)episodesList
+                        resolvedEpisodes:(NSArray *)resolvedEpisodes;
+
 // 4. Вспомогательные парсеры URL
 + (NSDictionary *)parseStreamsFromRawURLString:(NSString *)rawString;
 + (NSString *)bestQualityKeyFromStreams:(NSDictionary *)streams preferredQuality:(NSString *)preferred;

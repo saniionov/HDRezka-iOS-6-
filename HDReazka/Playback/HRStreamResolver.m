@@ -407,6 +407,37 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
     }
 }
 
+// Серии сезона, на которые не пришли ссылки: «Серия 3, Серия 7». Если получены все, возвращает nil
++ (NSString *)missingEpisodesTextForList:(NSArray *)episodesList resolvedEpisodes:(NSArray *)resolvedEpisodes
+{
+    static const NSUInteger kMaxNames = 10;
+    
+    NSMutableSet *resolvedIds = [NSMutableSet set];
+    for (NSDictionary *episode in resolvedEpisodes) {
+        [resolvedIds addObject:@([[episode objectForKey:@"episode"] integerValue])];
+    }
+    
+    NSMutableArray *names = [NSMutableArray array];
+    NSUInteger missingCount = 0;
+    for (NSDictionary *episode in episodesList) {
+        NSInteger episodeId = [[episode objectForKey:@"id"] integerValue];
+        if ([resolvedIds containsObject:@(episodeId)]) continue;
+        
+        missingCount++;
+        if ([names count] < kMaxNames) {
+            NSString *name = [episode objectForKey:@"name"];
+            [names addObject:([name length] > 0) ? name : [NSString stringWithFormat:@"Серия %ld", (long)episodeId]];
+        }
+    }
+    if (missingCount == 0) return nil;
+    
+    NSString *text = [names componentsJoinedByString:@", "];
+    if (missingCount > [names count]) {
+        text = [text stringByAppendingFormat:@" и ещё %lu", (unsigned long)(missingCount - [names count])];
+    }
+    return text;
+}
+
 #pragma mark - 5. Предварительное разрешение редиректа балансировщика CDN
 
 + (void)resolveDirectMediaURL:(NSString *)rawURL completion:(void (^)(NSString *resolvedURL))completion

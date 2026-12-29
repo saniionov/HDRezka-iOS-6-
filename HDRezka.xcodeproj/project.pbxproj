@@ -34,6 +34,7 @@
 		2245B28130865106006B22ED /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B25930865106006B22ED /* Foundation.framework */; };
 		2245B28930865106006B22ED /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 2245B28730865106006B22ED /* InfoPlist.strings */; };
 		2245B28C30865106006B22ED /* HRCatalogParserTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 2245B28B30865106006B22ED /* HRCatalogParserTests.m */; };
+		22F5A06230F6000000060001 /* HRStreamResolverTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A06130F6000000060001 /* HRStreamResolverTests.m */; };
 		2245B2983086533F006B22ED /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B2973086533F006B22ED /* AVFoundation.framework */; };
 		2245B29A3086538D006B22ED /* libsqlite3.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B2993086538D006B22ED /* libsqlite3.dylib */; };
 		2245B29C3086539E006B22ED /* CFNetwork.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B29B3086539E006B22ED /* CFNetwork.framework */; };
@@ -116,6 +117,7 @@
 		2245B28630865106006B22ED /* HDRezkaTests-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "HDRezkaTests-Info.plist"; sourceTree = "<group>"; };
 		2245B28830865106006B22ED /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		2245B28B30865106006B22ED /* HRCatalogParserTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HRCatalogParserTests.m; sourceTree = "<group>"; };
+		22F5A06130F6000000060001 /* HRStreamResolverTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HRStreamResolverTests.m; sourceTree = "<group>"; };
 		2245B2973086533F006B22ED /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		2245B2993086538D006B22ED /* libsqlite3.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libsqlite3.dylib; path = usr/lib/libsqlite3.dylib; sourceTree = SDKROOT; };
 		2245B29B3086539E006B22ED /* CFNetwork.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CFNetwork.framework; path = System/Library/Frameworks/CFNetwork.framework; sourceTree = SDKROOT; };
@@ -387,6 +389,7 @@
 			isa = PBXGroup;
 			children = (
 				2245B28B30865106006B22ED /* HRCatalogParserTests.m */,
+				22F5A06130F6000000060001 /* HRStreamResolverTests.m */,
 				2245B28530865106006B22ED /* Supporting Files */,
 			);
 			path = HDReazkaTests;
@@ -555,6 +558,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2245B28C30865106006B22ED /* HRCatalogParserTests.m in Sources */,
+				22F5A06230F6000000060001 /* HRStreamResolverTests.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
