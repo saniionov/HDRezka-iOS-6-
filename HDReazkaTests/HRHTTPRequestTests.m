@@ -1,5 +1,6 @@
 #import <SenTestingKit/SenTestingKit.h>
 #import "HRHTTPClient.h"
+#import "HRNetworkError.h"
 
 // Отвечает вместо сервера на запросы к hr-test.invalid, сеть не нужна:
 // /ok отвечает сразу, /missing кодом 404, /fail возвращает ошибку, /slow не отвечает никогда
@@ -133,6 +134,22 @@ static NSInteger volatile HRTestStartedCount = 0;
     STAssertTrue([self waitUntil:^BOOL{ return called; } timeout:5.0], @"Ошибка не пришла");
     STAssertEquals([receivedError code], (NSInteger)NSURLErrorTimedOut, nil);
     STAssertNil(receivedData, nil);
+    STAssertEqualObjects([receivedError localizedDescription], @"Сервер не ответил вовремя.", nil);
+}
+
+- (void)testErrorTexts
+{
+    NSError *offline = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorNotConnectedToInternet userInfo:nil];
+    STAssertEqualObjects(HRNetworkErrorText(offline), @"Нет подключения к интернету.", nil);
+    
+    NSError *unknown = [NSError errorWithDomain:NSURLErrorDomain code:-9999 userInfo:nil];
+    STAssertEqualObjects(HRNetworkErrorText(unknown), @"Не удалось связаться с сервером (код -9999).", nil);
+    
+    // Ошибки самого приложения уже на русском и не меняются
+    NSError *own = [NSError errorWithDomain:@"HRStreamResolver" code:-1009 userInfo:@{ NSLocalizedDescriptionKey: @"Свой текст" }];
+    STAssertEqualObjects([HRNetworkErrorLocalized(own) localizedDescription], @"Свой текст", nil);
+    STAssertNil(HRNetworkErrorText(nil), nil);
+    STAssertNil(HRNetworkErrorLocalized(nil), nil);
 }
 
 // Главное: после отмены идущего запроса следующий начинается сразу, а не через 15 секунд

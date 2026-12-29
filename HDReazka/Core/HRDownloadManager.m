@@ -2,6 +2,7 @@
 #import "HRBackgroundAudio.h"
 #import "HRHTTPClient.h"
 #import "HRStreamResolver.h"
+#import "HRNetworkError.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <limits.h>
@@ -856,7 +857,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     HRDownloadTask *task = [self taskForConnection:connection];
     if (!task) return;
     
-    [self failTask:task withText:[error localizedDescription] ?: @"Соединение прервано"];
+    [self failTask:task withText:HRNetworkErrorText(error) ?: @"Соединение прервано"];
 }
 
 @end

@@ -1,4 +1,5 @@
 #import "HRPublicAuthViewController.h"
+#import "HRNetworkError.h"
 #import "HRHTTPClient.h"
 
 @interface HRPublicAuthViewController () <UIWebViewDelegate>
@@ -215,7 +216,7 @@
     }
     if (error.code == NSURLErrorCancelled) return;
     [self.spinner stopAnimating];
-    self.statusLabel.text = [NSString stringWithFormat:@"Ошибка: %@", error.localizedDescription];
+    self.statusLabel.text = [NSString stringWithFormat:@"Ошибка: %@", HRNetworkErrorText(error)];
     self.statusLabel.textColor = [UIColor colorWithRed:1.0 green:0.35 blue:0.35 alpha:1.0];
 }
 

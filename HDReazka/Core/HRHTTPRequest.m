@@ -1,4 +1,5 @@
 #import "HRHTTPRequest.h"
+#import "HRNetworkError.h"
 
 // Как часто идущая загрузка проверяет, не отменили ли её
 static const NSTimeInterval kCancelCheckInterval = 0.1;
@@ -45,7 +46,7 @@ static const NSTimeInterval kCancelCheckInterval = 0.1;
 {
     HRHTTPClientCompletionBlock completion = self.completion;
     self.completion = nil;
-    if (completion) completion(data, response, error);
+    if (completion) completion(data, response, HRNetworkErrorLocalized(error));
 }
 
 #pragma mark - Загрузка
