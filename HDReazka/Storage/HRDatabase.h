@@ -3,6 +3,14 @@
 
 @class HRMovie;
 
+// Место, на котором остановили видео
+@interface HRPlaybackPosition : NSObject
+
+@property (nonatomic, assign, readonly) NSTimeInterval position; // секунды от начала
+@property (nonatomic, assign, readonly) NSTimeInterval duration; // длина видео
+
+@end
+
 @interface HRDatabase : NSObject
 
 + (instancetype)sharedDatabase;
@@ -24,7 +32,25 @@
                        translatorId:(NSString *)translatorId;
 
 - (NSArray *)allHistory;
-- (BOOL)clearHistory;
+- (BOOL)clearHistory; // вместе с местами просмотра
+
+// Место просмотра: своё у каждой серии, для фильма сезон и серия равны 0.
+// Озвучка и качество не важны, скачанный файл использует то же место.
+// Первая минута не запоминается, а почти досмотренное видео забывается и начнётся сначала
+- (void)savePosition:(NSTimeInterval)position
+            duration:(NSTimeInterval)duration
+          forMovieId:(NSString *)movieId
+              season:(NSInteger)season
+             episode:(NSInteger)episode;
+
+// nil, если продолжать не с чего
+- (HRPlaybackPosition *)positionForMovieId:(NSString *)movieId
+                                    season:(NSInteger)season
+                                   episode:(NSInteger)episode;
+
+
+// Отдельная база для тестов. В приложении только sharedDatabase
+- (id)initWithPath:(NSString *)path;
 
 - (void)setupDatabase;
 - (BOOL)closeDatabase;

@@ -1,8 +1,22 @@
 #import "HRDatabase.h"
 #import "HRMovie.h"
 
+// Меньше этого не запоминаем: видео только открыли
+static const NSTimeInterval kMinimumSavedPosition = 60.0;
+// С этой доли длины видео считается досмотренным: дальше обычно титры
+static const double kFinishedFraction = 0.95;
+
+@interface HRPlaybackPosition ()
+@property (nonatomic, assign, readwrite) NSTimeInterval position;
+@property (nonatomic, assign, readwrite) NSTimeInterval duration;
+@end
+
+@implementation HRPlaybackPosition
+@end
+
 @interface HRDatabase ()
 @property (nonatomic, assign) sqlite3 *db;
+@property (nonatomic, copy) NSString *path;
 @end
 
 // Старые версии дописывали в info метку "[S:1 E:2] " при каждом сохранении, и метки копились
@@ -33,8 +47,16 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
 
 - (id)init
 {
+    NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+    NSString *docsDir = ([paths count] > 0) ? [paths objectAtIndex:0] : nil;
+    return [self initWithPath:[docsDir stringByAppendingPathComponent:@"hdrezka_storage.sqlite"]];
+}
+
+- (id)initWithPath:(NSString *)path
+{
     self = [super init];
     if (self) {
+        _path = [path copy];
         [self setupDatabase];
     }
     return self;
@@ -49,11 +71,7 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
 {
     if (self.db) return;
     
-    NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
-    NSString *docsDir = ([paths count] > 0) ? [paths objectAtIndex:0] : nil;
-    NSString *dbPath = [docsDir stringByAppendingPathComponent:@"hdrezka_storage.sqlite"];
-    
-    if (sqlite3_open([dbPath UTF8String], &_db) == SQLITE_OK) {
+    if (sqlite3_open([self.path UTF8String], &_db) == SQLITE_OK) {
         char *errMsg = NULL;
         
         const char *favTable = "CREATE TABLE IF NOT EXISTS favorites ("
@@ -88,6 +106,23 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
         if (sqlite3_exec(self.db, histTable, NULL, NULL, &errMsg) != SQLITE_OK) {
             if (errMsg) {
                 NSLog(@"[HRDatabase] Ошибка создания таблицы history: %s", errMsg);
+                sqlite3_free(errMsg);
+                errMsg = NULL;
+            }
+        }
+        
+        // Отдельно от history: там одна строка на сериал, и она перезаписывается целиком
+        const char *positionTable = "CREATE TABLE IF NOT EXISTS positions ("
+        "movieId TEXT, "
+        "season INTEGER, "
+        "episode INTEGER, "
+        "position REAL, "
+        "duration REAL, "
+        "updatedAt INTEGER, "
+        "PRIMARY KEY (movieId, season, episode));";
+        if (sqlite3_exec(self.db, positionTable, NULL, NULL, &errMsg) != SQLITE_OK) {
+            if (errMsg) {
+                NSLog(@"[HRDatabase] Ошибка создания таблицы positions: %s", errMsg);
                 sqlite3_free(errMsg);
                 errMsg = NULL;
             }
@@ -333,7 +368,7 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
     if (!self.db) return NO;
     
     char *errMsg = NULL;
-    int rc = sqlite3_exec(self.db, "DELETE FROM history;", NULL, NULL, &errMsg);
+    int rc = sqlite3_exec(self.db, "DELETE FROM history; DELETE FROM positions;", NULL, NULL, &errMsg);
     if (rc != SQLITE_OK) {
         if (errMsg) {
             NSLog(@"[HRDatabase] Ошибка очистки истории: %s", errMsg);
@@ -342,6 +377,75 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
         return NO;
     }
     return YES;
+}
+
+#pragma mark - Место просмотра
+
+- (void)savePosition:(NSTimeInterval)position
+            duration:(NSTimeInterval)duration
+          forMovieId:(NSString *)movieId
+              season:(NSInteger)season
+             episode:(NSInteger)episode
+{
+    if (!self.db || [movieId length] == 0) return;
+    // Пока видео не загрузилось, плеер сообщает нули или NaN
+    if (!isfinite(position) || !isfinite(duration) || duration <= 0.0) return;
+    
+    if (position >= duration * kFinishedFraction) {
+        [self removePositionForMovieId:movieId season:season episode:episode];
+        return;
+    }
+    // Прежнее место не трогаем: видео могли открыть и сразу закрыть
+    if (position < kMinimumSavedPosition) return;
+    
+    const char *query = "INSERT OR REPLACE INTO positions (movieId, season, episode, position, duration, updatedAt) VALUES (?, ?, ?, ?, ?, ?);";
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(self.db, query, -1, &stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, [movieId UTF8String], -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(stmt, 2, season);
+        sqlite3_bind_int64(stmt, 3, episode);
+        sqlite3_bind_double(stmt, 4, position);
+        sqlite3_bind_double(stmt, 5, duration);
+        sqlite3_bind_int64(stmt, 6, (long long)[[NSDate date] timeIntervalSince1970]);
+        if (sqlite3_step(stmt) != SQLITE_DONE) {
+            NSLog(@"[HRDatabase] Место просмотра не сохранено: %s", sqlite3_errmsg(self.db));
+        }
+    }
+    sqlite3_finalize(stmt);
+}
+
+- (HRPlaybackPosition *)positionForMovieId:(NSString *)movieId
+                                    season:(NSInteger)season
+                                   episode:(NSInteger)episode
+{
+    if (!self.db || [movieId length] == 0) return nil;
+    
+    HRPlaybackPosition *result = nil;
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(self.db, "SELECT position, duration FROM positions WHERE movieId = ? AND season = ? AND episode = ?;", -1, &stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, [movieId UTF8String], -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(stmt, 2, season);
+        sqlite3_bind_int64(stmt, 3, episode);
+        if (sqlite3_step(stmt) == SQLITE_ROW) {
+            result = [[HRPlaybackPosition alloc] init];
+            result.position = sqlite3_column_double(stmt, 0);
+            result.duration = sqlite3_column_double(stmt, 1);
+        }
+    }
+    sqlite3_finalize(stmt);
+    return result;
+}
+
+- (void)removePositionForMovieId:(NSString *)movieId season:(NSInteger)season episode:(NSInteger)episode
+{
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(self.db, "DELETE FROM positions WHERE movieId = ? AND season = ? AND episode = ?;", -1, &stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, [movieId UTF8String], -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(stmt, 2, season);
+        sqlite3_bind_int64(stmt, 3, episode);
+        sqlite3_step(stmt);
+    }
+    sqlite3_finalize(stmt);
 }
 
 @end

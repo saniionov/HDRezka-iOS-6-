@@ -64,6 +64,7 @@
 		22F5A10230FF000000100001 /* HRHTTPRequest.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A10130FF000000100001 /* HRHTTPRequest.m */; };
 		22F5A12230FF000000120001 /* HRNetworkError.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A12130FF000000120001 /* HRNetworkError.m */; };
 		22F5A11230FF000000110001 /* HRHTTPRequestTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A11130FF000000110001 /* HRHTTPRequestTests.m */; };
+		22F5A13230FF000000130001 /* HRPlaybackPositionTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A13130FF000000130001 /* HRPlaybackPositionTests.m */; };
 		22F167BD308D01F70014AE50 /* Icon-72.png in Resources */ = {isa = PBXBuildFile; fileRef = 22F167BC308D01F70014AE50 /* Icon-72.png */; };
 		22F167BF308D01FD0014AE50 /* Icon-72@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 22F167BE308D01FD0014AE50 /* Icon-72@2x.png */; };
 		22F167C1308D02070014AE50 /* Icon-Small-40.png in Resources */ = {isa = PBXBuildFile; fileRef = 22F167C0308D02070014AE50 /* Icon-Small-40.png */; };
@@ -183,6 +184,7 @@
 		22F5A10130FF000000100001 /* HRHTTPRequest.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRHTTPRequest.m; sourceTree = "<group>"; };
 		22F5A12130FF000000120001 /* HRNetworkError.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRNetworkError.m; sourceTree = "<group>"; };
 		22F5A11130FF000000110001 /* HRHTTPRequestTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRHTTPRequestTests.m; sourceTree = "<group>"; };
+		22F5A13130FF000000130001 /* HRPlaybackPositionTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRPlaybackPositionTests.m; sourceTree = "<group>"; };
 		22F167BC308D01F70014AE50 /* Icon-72.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Icon-72.png"; sourceTree = "<group>"; };
 		22F167BE308D01FD0014AE50 /* Icon-72@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Icon-72@2x.png"; sourceTree = "<group>"; };
 		22F167C0308D02070014AE50 /* Icon-Small-40.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Icon-Small-40.png"; sourceTree = "<group>"; };
@@ -452,6 +454,7 @@
 				2245B28B30865106006B22ED /* HRCatalogParserTests.m */,
 				22F5A06130F6000000060001 /* HRStreamResolverTests.m */,
 				22F5A11130FF000000110001 /* HRHTTPRequestTests.m */,
+				22F5A13130FF000000130001 /* HRPlaybackPositionTests.m */,
 				22F5A07330F7000000070001 /* HRMoviePageParserTests.m */,
 				22F5A0A330FA0000000A0001 /* HRMovieSelectionTests.m */,
 				2245B28530865106006B22ED /* Supporting Files */,
@@ -635,6 +638,7 @@
 				2245B28C30865106006B22ED /* HRCatalogParserTests.m in Sources */,
 				22F5A06230F6000000060001 /* HRStreamResolverTests.m in Sources */,
 				22F5A11230FF000000110001 /* HRHTTPRequestTests.m in Sources */,
+				22F5A13230FF000000130001 /* HRPlaybackPositionTests.m in Sources */,
 				22F5A07430F7000000070001 /* HRMoviePageParserTests.m in Sources */,
 				22F5A0A430FA0000000A0001 /* HRMovieSelectionTests.m in Sources */,
 			);
