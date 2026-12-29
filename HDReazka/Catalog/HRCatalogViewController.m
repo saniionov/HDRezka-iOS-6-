@@ -29,7 +29,10 @@ static const NSInteger kRowsBeforeNextPage = 8;
 @property (nonatomic, strong) UIButton *seriesButton;
 @property (nonatomic, strong) UIButton *downloadNavButton;
 
+// Поиск и категории. Лежат поверх списка: уезжают вместе с ним вверх и возвращаются при прокрутке вниз
 @property (nonatomic, strong) UIView *headerContainer;
+@property (nonatomic, strong) UIView *headerSpacer; // пустое место под них в начале списка
+@property (nonatomic, assign) CGFloat lastScrollOffset;
 @property (nonatomic, strong) UIView *categoriesBar;
 
 @property (nonatomic, strong) UILabel *messageLabel;
@@ -54,6 +57,9 @@ static const NSInteger kRowsBeforeNextPage = 8;
 
 - (void)dealloc
 {
+    // Прокрутка может ещё идти, а делегата таблица не удерживает
+    _tableView.delegate = nil;
+    _tableView.dataSource = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -166,11 +172,14 @@ static const NSInteger kRowsBeforeNextPage = 8;
     self.tableView.rowHeight = isPad ? 150.0f : 96.0f;
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
-    self.tableView.tableHeaderView = self.headerContainer;
+    self.headerSpacer = [[UIView alloc] initWithFrame:self.headerContainer.bounds];
+    self.headerSpacer.backgroundColor = [UIColor clearColor];
+    self.tableView.tableHeaderView = self.headerSpacer;
     self.tableView.backgroundColor = [UIColor colorWithRed:0.07 green:0.07 blue:0.07 alpha:1.0];
     // Серая линия вместо красной
     self.tableView.separatorColor = [UIColor colorWithWhite:0.25f alpha:1.0f];
     [self.view addSubview:self.tableView];
+    [self.view addSubview:self.headerContainer];
     
     self.loadingIndicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
     self.loadingIndicator.center = self.view.center;
@@ -273,10 +282,11 @@ static const NSInteger kRowsBeforeNextPage = 8;
     CGFloat totalH = searchH + catH;
     
     if (self.headerContainer) {
-        self.headerContainer.frame = CGRectMake(0, 0, screenW, totalH);
+        self.headerContainer.frame = CGRectMake(0, self.headerContainer.frame.origin.y, screenW, totalH);
+        self.headerSpacer.frame = CGRectMake(0, 0, screenW, totalH);
         self.searchBar.frame = CGRectMake(0, 0, screenW, searchH);
         self.categoriesBar.frame = CGRectMake(0, searchH, screenW, catH);
-        self.tableView.tableHeaderView = self.headerContainer;
+        self.tableView.tableHeaderView = self.headerSpacer;
     }
     
     CGFloat btnY = floorf((searchBarBottomSpace + posterTopInCell) / 2.0f);
@@ -708,6 +718,65 @@ static const NSInteger kRowsBeforeNextPage = 8;
     NSString *searchPath = [NSString stringWithFormat:@"/search/?do=search&subaction=search&q=%@", escapedQuery];
     
     [self loadMoviesFromPath:searchPath searchQuery:query];
+}
+
+#pragma mark - Поиск и категории при прокрутке
+
+- (void)moveHeaderToY:(CGFloat)y
+{
+    CGRect frame = self.headerContainer.frame;
+    if (frame.origin.y == y) return;
+    frame.origin.y = y;
+    self.headerContainer.frame = frame;
+}
+
+// Выше подниматься нельзя: в начале списка открылось бы пустое место
+- (CGFloat)hiddenHeaderY
+{
+    return MAX(-self.headerContainer.frame.size.height, -MAX(0.0f, self.tableView.contentOffset.y));
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView
+{
+    if (scrollView != self.tableView) return;
+    
+    CGFloat offset = scrollView.contentOffset.y;
+    if (offset <= 0.0f) {
+        // Начало списка: двигаемся вместе с ним, как обычный заголовок таблицы
+        self.lastScrollOffset = offset;
+        [self moveHeaderToY:-offset];
+        return;
+    }
+    
+    // Отскок в конце списка не считаем прокруткой вниз
+    CGFloat maxOffset = MAX(0.0f, scrollView.contentSize.height - scrollView.bounds.size.height);
+    CGFloat current = MIN(offset, maxOffset);
+    CGFloat y = self.headerContainer.frame.origin.y - (current - self.lastScrollOffset);
+    self.lastScrollOffset = current;
+    [self moveHeaderToY:MIN(0.0f, MAX(y, [self hiddenHeaderY]))];
+}
+
+// Наполовину видимое меню показываем целиком или убираем
+- (void)settleHeader
+{
+    CGFloat y = self.headerContainer.frame.origin.y;
+    CGFloat hiddenY = [self hiddenHeaderY];
+    if (y >= 0.0f || y <= hiddenY) return;
+    
+    CGFloat target = (y > -self.headerContainer.frame.size.height / 2.0f) ? 0.0f : hiddenY;
+    [UIView animateWithDuration:0.2 delay:0.0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        [self moveHeaderToY:target];
+    } completion:nil];
+}
+
+- (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate
+{
+    if (scrollView == self.tableView && !decelerate) [self settleHeader];
+}
+
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView
+{
+    if (scrollView == self.tableView) [self settleHeader];
 }
 
 #pragma mark - UISearchBarDelegate
