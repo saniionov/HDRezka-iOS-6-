@@ -35,7 +35,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 #pragma mark - Контроллер карточки фильма
 
-@interface HRMovieDetailViewController () <UITableViewDataSource, UITableViewDelegate, HRSelectionSheetDelegate, HRMovieExportActionsDelegate, HRGestureMoviePlayerDelegate>
+@interface HRMovieDetailViewController () <UITableViewDataSource, UITableViewDelegate, HRSelectionSheetDelegate, HRMovieExportActionsDelegate, HRGestureMoviePlayerDelegate, UIAlertViewDelegate>
 
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) HRMovieHeaderView *headerView;
@@ -53,6 +53,10 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 @property (nonatomic, assign) BOOL hasPendingEpisode;
 @property (nonatomic, assign) NSInteger pendingSeason;
 @property (nonatomic, assign) NSInteger pendingEpisode;
+
+// Вопрос «Продолжить с 23:15» или «Сначала» и место, о котором спрашиваем
+@property (nonatomic, strong) UIAlertView *resumeAlert;
+@property (nonatomic, assign) NSTimeInterval resumePosition;
 
 - (void)playCurrentVideoInPlayer;
 - (void)showExportMenu;
@@ -90,6 +94,12 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         _selection.translatorId = MAX(savedMovie.savedTranslatorId, 0);
     }
     return self;
+}
+
+- (void)dealloc
+{
+    // UIAlertView не удерживает делегата
+    _resumeAlert.delegate = nil;
 }
 
 - (void)viewDidLoad
@@ -717,6 +727,53 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         [self.streamRequest cancel];
     }
     
+    HRPlaybackPosition *saved = [self savedPositionForSeason:self.selection.season episode:self.selection.episode];
+    if (!saved) {
+        [self openPlayerAtPosition:0.0];
+        return;
+    }
+    
+    self.resumePosition = saved.position;
+    self.resumeAlert = [[UIAlertView alloc] initWithTitle:@"Продолжить просмотр?"
+                                                  message:[NSString stringWithFormat:@"Вы остановились на %@ из %@.", [saved positionText], [saved durationText]]
+                                                 delegate:self
+                                        cancelButtonTitle:@"Отмена"
+                                        otherButtonTitles:[NSString stringWithFormat:@"Продолжить с %@", [saved positionText]], @"Сначала", nil];
+    [self.resumeAlert show];
+}
+
+- (void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex
+{
+    if (alertView != self.resumeAlert) return;
+    BOOL cancelled = (buttonIndex == alertView.cancelButtonIndex);
+    BOOL continues = (buttonIndex == alertView.firstOtherButtonIndex);
+    self.resumeAlert = nil;
+    if (cancelled) return;
+    
+    [self openPlayerAtPosition:continues ? self.resumePosition : 0.0];
+}
+
+// Для фильма сезон и серия всегда 0, чтобы место не зависело от того, загрузилась ли страница
+- (HRPlaybackPosition *)savedPositionForSeason:(NSInteger)season episode:(NSInteger)episode
+{
+    BOOL isSeries = self.selection.isSeries;
+    return [[HRDatabase sharedDatabase] positionForMovieId:self.movie.movieId season:(isSeries ? season : 0) episode:(isSeries ? episode : 0)];
+}
+
+- (HRPlaybackPositionHandler)positionHandlerForSeason:(NSInteger)season episode:(NSInteger)episode
+{
+    NSString *movieId = self.movie.movieId;
+    BOOL isSeries = self.selection.isSeries;
+    return [^(NSTimeInterval position, NSTimeInterval duration) {
+        [[HRDatabase sharedDatabase] savePosition:position duration:duration forMovieId:movieId season:(isSeries ? season : 0) episode:(isSeries ? episode : 0)];
+    } copy];
+}
+
+- (void)openPlayerAtPosition:(NSTimeInterval)position
+{
+    NSString *streamURL = [self.selection bestStreamURL];
+    if ([streamURL length] == 0) return;
+    
     [self saveCurrentHistory];
     
     // Безопасное экранирование пробелов и кириллицы для iOS 6
@@ -734,6 +791,8 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     [NSString stringWithFormat:@"%@ — S%02ldE%02ld", self.movie.title, (long)self.selection.season, (long)self.selection.episode] :
     (self.movie.title ?: @"Видео");
     playerVC.delegate = self;
+    playerVC.startPosition = position;
+    playerVC.positionHandler = [self positionHandlerForSeason:self.selection.season episode:self.selection.episode];
     
     [playerVC.moviePlayer prepareToPlay];
     [self presentViewController:playerVC animated:YES completion:nil];
@@ -853,7 +912,11 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                       [strongSelf.tableView reloadData];
                                       
                                       NSString *title = [NSString stringWithFormat:@"%@ — S%02ldE%02ld", strongSelf.movie.title, (long)season, (long)episode];
-                                      [player playNewVideoWithURL:url title:title];
+                                      // Внутри плеера не спрашиваем: сразу продолжаем с сохранённого места
+                                      [player playNewVideoWithURL:url
+                                                            title:title
+                                                    startPosition:[strongSelf savedPositionForSeason:season episode:episode].position
+                                                  positionHandler:[strongSelf positionHandlerForSeason:season episode:episode]];
                                   }];
 }
 

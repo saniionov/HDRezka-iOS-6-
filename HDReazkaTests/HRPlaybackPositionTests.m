@@ -46,6 +46,8 @@
     HRPlaybackPosition *saved = [_database positionForMovieId:@"10" season:0 episode:0];
     STAssertEquals(saved.position, (NSTimeInterval)900.25, nil);
     STAssertEquals(saved.duration, (NSTimeInterval)3000.0, nil);
+    STAssertEqualObjects([saved positionText], @"15:00", nil);
+    STAssertEqualObjects([saved durationText], @"50:00", nil);
 }
 
 - (void)testEpisodesAreIndependent

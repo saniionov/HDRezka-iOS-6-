@@ -2,6 +2,13 @@
 #import "HRBackgroundAudio.h"
 #import <QuartzCore/QuartzCore.h>
 
+// Как часто сообщать место просмотра
+static const NSTimeInterval kPositionReportInterval = 10.0;
+// Плеер переходит к ближайшему опорному кадру, поэтому точного совпадения не ждём
+static const NSTimeInterval kStartPositionTolerance = 15.0;
+static const NSTimeInterval kStartPositionRetryInterval = 4.0;
+static const NSInteger kStartPositionMaxAttempts = 3;
+
 @interface HRGestureMoviePlayerViewController () <UIGestureRecognizerDelegate>
 
 @property (nonatomic, strong) UIView *overlayContainer;
@@ -46,6 +53,16 @@
 @property (nonatomic, strong) UIImage *cachedPauseImage;
 @property (nonatomic, assign) MPMoviePlaybackState lastRenderedPlaybackState;
 @property (nonatomic, assign) BOOL wasPlayingBeforeDisappear;
+
+// Последнее известное место текущего видео
+@property (nonatomic, assign) NSTimeInterval knownPosition;
+@property (nonatomic, assign) NSTimeInterval knownDuration;
+@property (nonatomic, assign) NSTimeInterval lastReportedPosition;
+// После смены видео плеер может ещё отдавать время прежнего
+@property (nonatomic, assign) BOOL waitsForNewVideo;
+// Переход к startPosition: удаётся, только когда видео уже играет, поэтому проверяем и повторяем
+@property (nonatomic, assign) NSInteger startAttempts;
+@property (nonatomic, assign) NSTimeInterval lastStartAttemptTime;
 
 // Переменные для жестов
 @property (nonatomic, assign) BOOL isScrubbing;
@@ -109,6 +126,7 @@
     
     self.wasPlayingBeforeDisappear = (self.moviePlayer.playbackState == MPMoviePlaybackStatePlaying);
     [self stopTimers];
+    [self reportPosition];
     [self.moviePlayer pause];
 }
 
@@ -219,6 +237,11 @@
                                              selector:@selector(onPlayerDidFinish:)
                                                  name:MPMoviePlayerPlaybackDidFinishNotification
                                                object:self.moviePlayer];
+    
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(reportPosition)
+                                                 name:UIApplicationWillResignActiveNotification
+                                               object:nil];
 }
 
 - (void)viewWillLayoutSubviews
@@ -262,8 +285,20 @@
 
 #pragma mark - Публичное API
 
-- (void)playNewVideoWithURL:(NSURL *)url title:(NSString *)title
+- (void)playNewVideoWithURL:(NSURL *)url
+                      title:(NSString *)title
+              startPosition:(NSTimeInterval)startPosition
+            positionHandler:(HRPlaybackPositionHandler)positionHandler
 {
+    [self reportPosition];
+    self.positionHandler = positionHandler;
+    self.startPosition = startPosition;
+    self.startAttempts = 0;
+    self.knownPosition = 0.0;
+    self.knownDuration = 0.0;
+    self.lastReportedPosition = 0.0;
+    self.waitsForNewVideo = YES;
+    
     self.movieTitle = title;
     self.timelineSlider.value = 0.0f;
     self.lblCurrentTime.text = @"00:00";
@@ -276,6 +311,8 @@
     
     [self.moviePlayer stop];
     [self.moviePlayer setContentURL:url];
+    // Уведомления от остановки прежнего видео могли снять ожидание
+    self.waitsForNewVideo = YES;
     [self.moviePlayer play];
     
     // Включаем прослушивание обратно для новой серии
@@ -296,6 +333,65 @@
 {
     self.loadingContainer.alpha = 0.0f;
     [self.loadingSpinner stopAnimating];
+}
+
+#pragma mark - Место просмотра
+
+- (void)reportPosition
+{
+    if (!self.positionHandler || self.knownDuration <= 0.0) return;
+    self.lastReportedPosition = self.knownPosition;
+    self.positionHandler(self.knownPosition, self.knownDuration);
+}
+
+- (void)trackPosition:(NSTimeInterval)time duration:(NSTimeInterval)dur
+{
+    if (self.waitsForNewVideo) return;
+    if (self.startPosition > 0.0) {
+        [self moveToStartPositionFromTime:time duration:dur];
+        return;
+    }
+    
+    self.knownPosition = time;
+    self.knownDuration = dur;
+    if (fabs(time - self.lastReportedPosition) >= kPositionReportInterval) {
+        [self reportPosition];
+    }
+}
+
+- (void)moveToStartPositionFromTime:(NSTimeInterval)time duration:(NSTimeInterval)dur
+{
+    MPMovieLoadState loadState = self.moviePlayer.loadState;
+    if (self.moviePlayer.playbackState != MPMoviePlaybackStatePlaying ||
+        !(loadState & (MPMovieLoadStatePlayable | MPMovieLoadStatePlaythroughOK))) return;
+    
+    if (self.startAttempts > 0 && time >= self.startPosition - kStartPositionTolerance) {
+        NSLog(@"[HRGesturePlayer] Продолжение с %.0f с: сейчас %.0f с, попыток %ld", self.startPosition, time, (long)self.startAttempts);
+        self.startPosition = 0.0;
+        self.lastReportedPosition = time;
+        return;
+    }
+    
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (self.startAttempts > 0 && now - self.lastStartAttemptTime < kStartPositionRetryInterval) return;
+    
+    if (self.startPosition >= dur || self.startAttempts >= kStartPositionMaxAttempts) {
+        NSLog(@"[HRGesturePlayer] Не удалось продолжить с %.0f с: сейчас %.0f с из %.0f", self.startPosition, time, dur);
+        self.startPosition = 0.0;
+        return;
+    }
+    
+    self.startAttempts++;
+    self.lastStartAttemptTime = now;
+    self.moviePlayer.currentPlaybackTime = self.startPosition;
+    [self updateUIWithTime:self.startPosition duration:dur];
+}
+
+// Пользователь перемотал сам: переходить к сохранённому месту уже не нужно
+- (void)seekByUserToTime:(NSTimeInterval)time
+{
+    self.startPosition = 0.0;
+    self.moviePlayer.currentPlaybackTime = time;
 }
 
 #pragma mark - Жесты
@@ -384,7 +480,7 @@
     }
     else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
         if (self.isPanHorizontal) {
-            self.moviePlayer.currentPlaybackTime = self.targetSeekTime;
+            [self seekByUserToTime:self.targetSeekTime];
             self.isScrubbing = NO;
             
             [UIView animateWithDuration:0.25 animations:^{
@@ -864,6 +960,8 @@
 - (void)onCloseButtonTapped
 {
     [self stopTimers];
+    // До остановки: после неё плеер сообщает время 0
+    [self reportPosition];
     [self.moviePlayer stop];
     [[UIApplication sharedApplication] setStatusBarHidden:NO withAnimation:UIStatusBarAnimationFade];
     [self dismissViewControllerAnimated:YES completion:nil];
@@ -890,7 +988,7 @@
 {
     NSTimeInterval t = self.moviePlayer.currentPlaybackTime - 30.0;
     if (t < 0) t = 0;
-    self.moviePlayer.currentPlaybackTime = t;
+    [self seekByUserToTime:t];
     [self updatePlaybackProgress];
     [self scheduleControlsHiding];
 }
@@ -902,7 +1000,7 @@
     if (!isnan(dur) && dur > 0.1 && t > dur) {
         t = dur - 1.0;
     }
-    self.moviePlayer.currentPlaybackTime = t;
+    [self seekByUserToTime:t];
     [self updatePlaybackProgress];
     [self scheduleControlsHiding];
 }
@@ -912,7 +1010,7 @@
     if (self.delegate && [self.delegate respondsToSelector:@selector(moviePlayerDidRequestPreviousTrack:)]) {
         [self.delegate moviePlayerDidRequestPreviousTrack:self];
     } else {
-        self.moviePlayer.currentPlaybackTime = 0.0;
+        [self seekByUserToTime:0.0];
         [self updatePlaybackProgress];
         [self scheduleControlsHiding];
     }
@@ -925,7 +1023,7 @@
     } else {
         NSTimeInterval dur = self.moviePlayer.duration;
         if (!isnan(dur) && dur > 10.0) {
-            self.moviePlayer.currentPlaybackTime = dur - 5.0;
+            [self seekByUserToTime:dur - 5.0];
         }
         [self updatePlaybackProgress];
         [self scheduleControlsHiding];
@@ -963,7 +1061,7 @@
 {
     NSTimeInterval dur = self.moviePlayer.duration;
     if (!isnan(dur) && dur > 0.1) {
-        self.moviePlayer.currentPlaybackTime = slider.value * dur;
+        [self seekByUserToTime:slider.value * dur];
     }
     self.isScrubbing = NO;
     [self scheduleControlsHiding];
@@ -990,6 +1088,7 @@
     
     if (!isnan(dur) && !isnan(cur) && dur > 0.1) {
         [self updateUIWithTime:cur duration:dur];
+        [self trackPosition:cur duration:dur];
     }
     
     MPMoviePlaybackState currentState = self.moviePlayer.playbackState;
@@ -1016,6 +1115,7 @@
     [self ensureOverlayOnTop];
     MPMovieLoadState state = self.moviePlayer.loadState;
     if (state & (MPMovieLoadStatePlayable | MPMovieLoadStatePlaythroughOK)) {
+        self.waitsForNewVideo = NO;
         [self hideLoadingIndicator];
     } else if (state & MPMovieLoadStateStalled) {
         [self showLoadingIndicator];
@@ -1045,6 +1145,7 @@
     
     // Естественное окончание видео (досмотрели до конца)
     if (finishReason == MPMovieFinishReasonPlaybackEnded) {
+        [self reportPosition];
         BOOL autoPlayEnabled = [[NSUserDefaults standardUserDefaults] boolForKey:@"HR_AUTOPLAY_NEXT_EPISODE"];
         
         BOOL nextStarted = NO;

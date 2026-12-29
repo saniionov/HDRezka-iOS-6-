@@ -11,7 +11,24 @@ static const double kFinishedFraction = 0.95;
 @property (nonatomic, assign, readwrite) NSTimeInterval duration;
 @end
 
+static NSString *HRTimeText(NSTimeInterval time)
+{
+    NSInteger seconds = (NSInteger)time;
+    return [NSString stringWithFormat:@"%02ld:%02ld", (long)(seconds / 60), (long)(seconds % 60)];
+}
+
 @implementation HRPlaybackPosition
+
+- (NSString *)positionText
+{
+    return HRTimeText(self.position);
+}
+
+- (NSString *)durationText
+{
+    return HRTimeText(self.duration);
+}
+
 @end
 
 @interface HRDatabase ()

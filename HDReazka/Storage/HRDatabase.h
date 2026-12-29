@@ -9,6 +9,10 @@
 @property (nonatomic, assign, readonly) NSTimeInterval position; // секунды от начала
 @property (nonatomic, assign, readonly) NSTimeInterval duration; // длина видео
 
+// «23:15», в том же виде, что и в плеере
+- (NSString *)positionText;
+- (NSString *)durationText;
+
 @end
 
 @interface HRDatabase : NSObject
