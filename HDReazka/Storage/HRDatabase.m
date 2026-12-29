@@ -111,6 +111,70 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
     return NO;
 }
 
+#pragma mark - Общее чтение
+
+// Порядок столбцов: movieId, title, detailURLString, posterURLString, info, isSeries, season, episode, translatorId
+- (NSArray *)moviesForQuery:(const char *)query
+{
+    NSMutableArray *results = [NSMutableArray array];
+    if (!self.db) return results;
+    
+    sqlite3_stmt *stmt;
+    
+    if (sqlite3_prepare_v2(self.db, query, -1, &stmt, NULL) == SQLITE_OK) {
+        while (sqlite3_step(stmt) == SQLITE_ROW) {
+            HRMovie *movie = [[HRMovie alloc] init];
+            const char *mId = (const char *)sqlite3_column_text(stmt, 0);
+            const char *t = (const char *)sqlite3_column_text(stmt, 1);
+            const char *u = (const char *)sqlite3_column_text(stmt, 2);
+            const char *p = (const char *)sqlite3_column_text(stmt, 3);
+            const char *inf = (const char *)sqlite3_column_text(stmt, 4);
+            int isSer = sqlite3_column_int(stmt, 5);
+            const char *s = (const char *)sqlite3_column_text(stmt, 6);
+            const char *e = (const char *)sqlite3_column_text(stmt, 7);
+            const char *tr = (const char *)sqlite3_column_text(stmt, 8);
+            
+            if (mId) movie.movieId = [NSString stringWithUTF8String:mId];
+            if (t) movie.title = [NSString stringWithUTF8String:t];
+            if (u) movie.detailURLString = [NSString stringWithUTF8String:u];
+            if (p) movie.posterURLString = [NSString stringWithUTF8String:p];
+            if (inf) movie.info = HRInfoWithoutProgressMarkers([NSString stringWithUTF8String:inf]);
+            movie.isSeries = (isSer == 1);
+            
+            NSInteger defaultNumber = movie.isSeries ? 1 : 0;
+            movie.hasSavedSelection = YES;
+            movie.savedSeason = s ? [[NSString stringWithUTF8String:s] integerValue] : defaultNumber;
+            movie.savedEpisode = e ? [[NSString stringWithUTF8String:e] integerValue] : defaultNumber;
+            movie.savedTranslatorId = tr ? [[NSString stringWithUTF8String:tr] integerValue] : 0;
+            
+            [results addObject:movie];
+        }
+    }
+    sqlite3_finalize(stmt);
+    return results;
+}
+
+// Постер фильма. Если у самого фильма его нет, ищет запросом и запоминает в movie
+- (NSString *)posterForMovie:(HRMovie *)movie fallbackQuery:(const char *)query
+{
+    NSString *poster = movie.posterURLString ?: @"";
+    if ([poster length] > 0) return poster;
+    
+    sqlite3_stmt *stmt;
+    if (sqlite3_prepare_v2(self.db, query, -1, &stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, [movie.movieId UTF8String], -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(stmt) == SQLITE_ROW) {
+            const char *text = (const char *)sqlite3_column_text(stmt, 0);
+            if (text) {
+                poster = [NSString stringWithUTF8String:text];
+                movie.posterURLString = poster;
+            }
+        }
+    }
+    sqlite3_finalize(stmt);
+    return poster;
+}
+
 #pragma mark - Избранное
 
 - (BOOL)addFavorite:(HRMovie *)movie
@@ -125,23 +189,9 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
     NSString *eStr = isSeries ? (episode ?: @"1") : @"0";
     NSString *tStr = translatorId ?: @"0";
     
-    NSString *posterToSave = movie.posterURLString ?: @"";
-    if ([posterToSave length] == 0) {
-        // Точечный быстрый запрос постера из истории без загрузки всех записей
-        const char *pQuery = "SELECT posterURLString FROM history WHERE movieId = ? AND LENGTH(posterURLString) > 0 LIMIT 1;";
-        sqlite3_stmt *pStmt;
-        if (sqlite3_prepare_v2(self.db, pQuery, -1, &pStmt, NULL) == SQLITE_OK) {
-            sqlite3_bind_text(pStmt, 1, [movie.movieId UTF8String], -1, SQLITE_TRANSIENT);
-            if (sqlite3_step(pStmt) == SQLITE_ROW) {
-                const char *pText = (const char *)sqlite3_column_text(pStmt, 0);
-                if (pText) {
-                    posterToSave = [NSString stringWithUTF8String:pText];
-                    movie.posterURLString = posterToSave;
-                }
-            }
-        }
-        sqlite3_finalize(pStmt);
-    }
+    // Точечный запрос постера из истории без загрузки всех записей
+    NSString *posterToSave = [self posterForMovie:movie
+                                    fallbackQuery:"SELECT posterURLString FROM history WHERE movieId = ? AND LENGTH(posterURLString) > 0 LIMIT 1;"];
     
     NSString *cleanInfo = HRInfoWithoutProgressMarkers(movie.info);
     
@@ -207,43 +257,7 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
 
 - (NSArray *)allFavorites
 {
-    NSMutableArray *results = [NSMutableArray array];
-    if (!self.db) return results;
-    
-    const char *query = "SELECT movieId, title, detailURLString, posterURLString, info, isSeries, season, episode, translatorId FROM favorites;";
-    sqlite3_stmt *stmt;
-    
-    if (sqlite3_prepare_v2(self.db, query, -1, &stmt, NULL) == SQLITE_OK) {
-        while (sqlite3_step(stmt) == SQLITE_ROW) {
-            HRMovie *movie = [[HRMovie alloc] init];
-            const char *mId = (const char *)sqlite3_column_text(stmt, 0);
-            const char *t = (const char *)sqlite3_column_text(stmt, 1);
-            const char *u = (const char *)sqlite3_column_text(stmt, 2);
-            const char *p = (const char *)sqlite3_column_text(stmt, 3);
-            const char *inf = (const char *)sqlite3_column_text(stmt, 4);
-            int isSer = sqlite3_column_int(stmt, 5);
-            const char *s = (const char *)sqlite3_column_text(stmt, 6);
-            const char *e = (const char *)sqlite3_column_text(stmt, 7);
-            const char *tr = (const char *)sqlite3_column_text(stmt, 8);
-            
-            if (mId) movie.movieId = [NSString stringWithUTF8String:mId];
-            if (t) movie.title = [NSString stringWithUTF8String:t];
-            if (u) movie.detailURLString = [NSString stringWithUTF8String:u];
-            if (p) movie.posterURLString = [NSString stringWithUTF8String:p];
-            if (inf) movie.info = HRInfoWithoutProgressMarkers([NSString stringWithUTF8String:inf]);
-            movie.isSeries = (isSer == 1);
-            
-            NSInteger defaultNumber = movie.isSeries ? 1 : 0;
-            movie.hasSavedSelection = YES;
-            movie.savedSeason = s ? [[NSString stringWithUTF8String:s] integerValue] : defaultNumber;
-            movie.savedEpisode = e ? [[NSString stringWithUTF8String:e] integerValue] : defaultNumber;
-            movie.savedTranslatorId = tr ? [[NSString stringWithUTF8String:tr] integerValue] : 0;
-            
-            [results addObject:movie];
-        }
-    }
-    sqlite3_finalize(stmt);
-    return results;
+    return [self moviesForQuery:"SELECT movieId, title, detailURLString, posterURLString, info, isSeries, season, episode, translatorId FROM favorites;"];
 }
 
 #pragma mark - История просмотров
@@ -260,23 +274,9 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
     NSString *eStr = isSeries ? (episode ?: @"1") : @"0";
     NSString *tStr = translatorId ?: @"0";
     
-    NSString *posterToSave = movie.posterURLString ?: @"";
-    if ([posterToSave length] == 0) {
-        // Точечный быстрый запрос постера из избранного без полной вычитки таблицы
-        const char *pQuery = "SELECT posterURLString FROM favorites WHERE movieId = ? AND LENGTH(posterURLString) > 0 LIMIT 1;";
-        sqlite3_stmt *pStmt;
-        if (sqlite3_prepare_v2(self.db, pQuery, -1, &pStmt, NULL) == SQLITE_OK) {
-            sqlite3_bind_text(pStmt, 1, [movie.movieId UTF8String], -1, SQLITE_TRANSIENT);
-            if (sqlite3_step(pStmt) == SQLITE_ROW) {
-                const char *pText = (const char *)sqlite3_column_text(pStmt, 0);
-                if (pText) {
-                    posterToSave = [NSString stringWithUTF8String:pText];
-                    movie.posterURLString = posterToSave;
-                }
-            }
-        }
-        sqlite3_finalize(pStmt);
-    }
+    // Точечный запрос постера из избранного без загрузки всех записей
+    NSString *posterToSave = [self posterForMovie:movie
+                                    fallbackQuery:"SELECT posterURLString FROM favorites WHERE movieId = ? AND LENGTH(posterURLString) > 0 LIMIT 1;"];
     
     NSString *cleanInfo = HRInfoWithoutProgressMarkers(movie.info);
     
@@ -325,43 +325,7 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
 
 - (NSArray *)allHistory
 {
-    NSMutableArray *results = [NSMutableArray array];
-    if (!self.db) return results;
-    
-    const char *query = "SELECT movieId, title, detailURLString, posterURLString, info, isSeries, season, episode, translatorId FROM history ORDER BY updatedAt DESC;";
-    sqlite3_stmt *stmt;
-    
-    if (sqlite3_prepare_v2(self.db, query, -1, &stmt, NULL) == SQLITE_OK) {
-        while (sqlite3_step(stmt) == SQLITE_ROW) {
-            HRMovie *movie = [[HRMovie alloc] init];
-            const char *mId = (const char *)sqlite3_column_text(stmt, 0);
-            const char *t = (const char *)sqlite3_column_text(stmt, 1);
-            const char *u = (const char *)sqlite3_column_text(stmt, 2);
-            const char *p = (const char *)sqlite3_column_text(stmt, 3);
-            const char *inf = (const char *)sqlite3_column_text(stmt, 4);
-            int isSer = sqlite3_column_int(stmt, 5);
-            const char *s = (const char *)sqlite3_column_text(stmt, 6);
-            const char *e = (const char *)sqlite3_column_text(stmt, 7);
-            const char *tr = (const char *)sqlite3_column_text(stmt, 8);
-            
-            if (mId) movie.movieId = [NSString stringWithUTF8String:mId];
-            if (t) movie.title = [NSString stringWithUTF8String:t];
-            if (u) movie.detailURLString = [NSString stringWithUTF8String:u];
-            if (p) movie.posterURLString = [NSString stringWithUTF8String:p];
-            if (inf) movie.info = HRInfoWithoutProgressMarkers([NSString stringWithUTF8String:inf]);
-            movie.isSeries = (isSer == 1);
-            
-            NSInteger defaultNumber = movie.isSeries ? 1 : 0;
-            movie.hasSavedSelection = YES;
-            movie.savedSeason = s ? [[NSString stringWithUTF8String:s] integerValue] : defaultNumber;
-            movie.savedEpisode = e ? [[NSString stringWithUTF8String:e] integerValue] : defaultNumber;
-            movie.savedTranslatorId = tr ? [[NSString stringWithUTF8String:tr] integerValue] : 0;
-            
-            [results addObject:movie];
-        }
-    }
-    sqlite3_finalize(stmt);
-    return results;
+    return [self moviesForQuery:"SELECT movieId, title, detailURLString, posterURLString, info, isSeries, season, episode, translatorId FROM history ORDER BY updatedAt DESC;"];
 }
 
 - (BOOL)clearHistory
