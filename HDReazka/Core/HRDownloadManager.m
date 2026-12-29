@@ -8,6 +8,8 @@
 #import <limits.h>
 
 #define kMaxConcurrentDownloads 2
+// Чаще двух раз в секунду прогресс не показываем: куски файла приходят гораздо чаще
+#define kProgressNotificationInterval 0.5
 #define kHRMetadataStoreKey @"HRDownloadMetadata"
 
 typedef int32_t IOReturn;
@@ -826,6 +828,11 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     if (task.totalBytes > 0) {
         task.progress = (float)task.downloadedBytes / (float)task.totalBytes;
     }
+    
+    // fabs: часы могли перевести назад. О паузе, ошибке и завершении сообщается сразу
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (fabs(now - task.lastProgressTime) < kProgressNotificationInterval) return;
+    task.lastProgressTime = now;
     [[NSNotificationCenter defaultCenter] postNotificationName:kHRDownloadProgressNotification object:task];
 }
 
