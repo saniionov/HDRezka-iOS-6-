@@ -266,8 +266,8 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 - (void)playCurrentVideoInPlayer;
 - (void)downloadCurrentVideo;
 - (void)downloadEntireSeason;
-- (void)shareCurrentVideoM3U;
-- (void)shareEntireSeasonM3U;
+- (void)shareCurrentVideoM3UWithMode:(HRM3UOpenMode)mode;
+- (void)shareEntireSeasonM3UWithMode:(HRM3UOpenMode)mode;
 - (void)showExportMenu;
 - (void)normalizeSeasonAndEpisodeSelection;
 - (void)requestVideoStreams;
@@ -1234,14 +1234,17 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         exportItems = @[
                         @"Скачать текущую серию",
                         @"Скачать весь сезон",
-                        @"Открыть плейлист серии в…",
-                        @"Открыть плейлист сезона в…"
+                        @"Плейлист серии: в плеере…",
+                        @"Плейлист серии: как файл…",
+                        @"Плейлист сезона: в плеере…",
+                        @"Плейлист сезона: как файл…"
                         ];
     } else {
         menuTitle = @"Действия с фильмом";
         exportItems = @[
                         @"Скачать фильм",
-                        @"Открыть плейлист в…"
+                        @"Плейлист: в плеере…",
+                        @"Плейлист: как файл…"
                         ];
     }
     [self showSelectionSheetWithTitle:menuTitle items:exportItems tag:HRActionSheetTagExport];
@@ -1301,14 +1304,17 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
             switch (index) {
                 case 0: [self downloadCurrentVideo]; break;
                 case 1: [self downloadEntireSeason]; break;
-                case 2: [self shareCurrentVideoM3U]; break;
-                case 3: [self shareEntireSeasonM3U]; break;
+                case 2: [self shareCurrentVideoM3UWithMode:HRM3UOpenModePlayer]; break;
+                case 3: [self shareCurrentVideoM3UWithMode:HRM3UOpenModeTextFile]; break;
+                case 4: [self shareEntireSeasonM3UWithMode:HRM3UOpenModePlayer]; break;
+                case 5: [self shareEntireSeasonM3UWithMode:HRM3UOpenModeTextFile]; break;
                 default: break;
             }
         } else {
             switch (index) {
                 case 0: [self downloadCurrentVideo]; break;
-                case 1: [self shareCurrentVideoM3U]; break;
+                case 1: [self shareCurrentVideoM3UWithMode:HRM3UOpenModePlayer]; break;
+                case 2: [self shareCurrentVideoM3UWithMode:HRM3UOpenModeTextFile]; break;
                 default: break;
             }
         }
@@ -1368,7 +1374,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     [self showSimpleAlertTitle:@"Загрузка началась" message:@"Значок загрузок на главной стал зелёным. Загрузка продолжится в фоне."];
 }
 
-- (void)shareCurrentVideoM3U
+- (void)shareCurrentVideoM3UWithMode:(HRM3UOpenMode)mode
 {
     NSString *streamURL = [self bestStreamURLForCurrentSelection];
     if (![streamURL length]) {
@@ -1384,13 +1390,14 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     __weak typeof(self) weakSelf = self;
     [self.m3uExporter presentOpenInMenuWithContent:content
                                      suggestedName:title
+                                              mode:mode
                                             inView:targetView
                                       errorHandler:^(NSString *errorTitle, NSString *errorMessage) {
                                           [weakSelf showSimpleAlertTitle:errorTitle message:errorMessage];
                                       }];
 }
 
-- (void)shareEntireSeasonM3U
+- (void)shareEntireSeasonM3UWithMode:(HRM3UOpenMode)mode
 {
     [self.spinner startAnimating];
     NSArray *episodesList = [self episodesForSelectedSeason];
@@ -1417,6 +1424,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                                    UIView *targetView = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad && weakSelf.padDownloadButton) ? weakSelf.padDownloadButton : weakSelf.view;
                                                    [self.m3uExporter presentOpenInMenuWithContent:m3u
                                                                                     suggestedName:fileName
+                                                                                             mode:mode
                                                                                            inView:targetView
                                                                                      errorHandler:^(NSString *errorTitle, NSString *errorMessage) {
                                                                                          [weakSelf showSimpleAlertTitle:errorTitle message:errorMessage];

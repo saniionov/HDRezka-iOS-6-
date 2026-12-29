@@ -44,6 +44,7 @@
 
 - (void)presentOpenInMenuWithContent:(NSString *)content
                        suggestedName:(NSString *)suggestedName
+                                mode:(HRM3UOpenMode)mode
                               inView:(UIView *)view
                         errorHandler:(void (^)(NSString *errorTitle, NSString *errorMessage))errorHandler
 {
@@ -76,16 +77,36 @@
     self.documentInteractionController = [UIDocumentInteractionController interactionControllerWithURL:fileURL];
     self.documentInteractionController.delegate = self;
     
+    // Диагностика: если видеоплеер объявил свой тип для .m3u, здесь будет его UTI
+    NSLog(@"[HRM3UExporter] Системный UTI для .m3u: %@, режим: %@",
+          self.documentInteractionController.UTI,
+          (mode == HRM3UOpenModeTextFile) ? @"текстовый файл" : @"плеер");
+    
+    if (mode == HRM3UOpenModeTextFile) {
+        // Содержимое файла то же, но iOS подбирает приложения как для обычного текста
+        self.documentInteractionController.UTI = @"public.plain-text";
+    }
+    
     // Небольшая центральная область-якорь предотвращает ошибки позиционирования UIPopoverController на iPad
     CGRect bounds = view.bounds;
     CGRect anchorRect = CGRectMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds), 1.0f, 1.0f);
     
-    BOOL shown = [self.documentInteractionController presentOpenInMenuFromRect:anchorRect
+    BOOL shown = NO;
+    if (mode == HRM3UOpenModeTextFile) {
+        // Меню действий, в отличие от «Открыть в…», содержит ещё почту и копирование
+        shown = [self.documentInteractionController presentOptionsMenuFromRect:anchorRect
                                                                         inView:view
                                                                       animated:YES];
+    } else {
+        shown = [self.documentInteractionController presentOpenInMenuFromRect:anchorRect
+                                                                       inView:view
+                                                                     animated:YES];
+    }
+    NSLog(@"[HRM3UExporter] Меню показано: %@", shown ? @"да" : @"нет");
+    
     if (!shown && errorHandler) {
         errorHandler(@"Нет подходящего приложения",
-                     @"iOS не нашла приложение, зарегистрированное для открытия файла M3U. Проверь, поддерживает ли установленный плеер импорт M3U-файлов через меню «Открыть в…». Файл плейлиста создан во временной папке приложения.");
+                     @"iOS не нашла приложение, которое может принять этот плейлист. Попробуйте другой пункт меню: «в плеере» или «как файл».");
     }
 }
 
