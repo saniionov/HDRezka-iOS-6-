@@ -4,12 +4,11 @@
 #import "HRMovieSelection.h"
 #import "HRImageCache.h"
 #import "HRDatabase.h"
-#import "HRDownloadManager.h"
 #import "HRTheme.h"
 #import "HRSelectionSheet.h"
 #import "HRMenuGradientCell.h"
 #import "HRMovieHeaderView.h"
-#import "HRM3UExporter.h"
+#import "HRMovieExportActions.h"
 #import "HRGestureMoviePlayerViewController.h"
 #import <MediaPlayer/MediaPlayer.h>
 #import <QuartzCore/QuartzCore.h>
@@ -35,12 +34,12 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 #pragma mark - Контроллер карточки фильма
 
-@interface HRMovieDetailViewController () <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate, HRSelectionSheetDelegate, HRGestureMoviePlayerDelegate>
+@interface HRMovieDetailViewController () <UITableViewDataSource, UITableViewDelegate, HRSelectionSheetDelegate, HRMovieExportActionsDelegate, HRGestureMoviePlayerDelegate>
 
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) HRMovieHeaderView *headerView;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
-@property (nonatomic, strong) HRM3UExporter *m3uExporter;
+@property (nonatomic, strong) HRMovieExportActions *exportActions;
 @property (nonatomic, strong) HRMovieSelection *selection;
 @property (nonatomic, assign) NSUInteger streamRequestGeneration;
 @property (nonatomic, assign) NSUInteger detailRequestGeneration;
@@ -50,14 +49,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 @property (nonatomic, assign) NSInteger pendingSeason;
 @property (nonatomic, assign) NSInteger pendingEpisode;
 
-// Меню плейлиста, которое откроется после закрытия сообщения о пропущенных сериях
-@property (nonatomic, copy) void (^playlistMenuAfterAlert)(void);
-
 - (void)playCurrentVideoInPlayer;
-- (void)downloadCurrentVideo;
-- (void)downloadEntireSeason;
-- (void)shareCurrentVideoM3U;
-- (void)shareEntireSeasonM3U;
 - (void)showExportMenu;
 - (void)requestVideoStreams;
 - (void)updatePadPlayButtonTitle;
@@ -71,10 +63,11 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _movie = movie;
-        _m3uExporter = [[HRM3UExporter alloc] init];
         _selection = [[HRMovieSelection alloc] init];
         _selection.isSeries = movie.isSeries;
         _selection.quality = [[NSUserDefaults standardUserDefaults] stringForKey:@"HR_DEFAULT_QUALITY"] ?: @"720p";
+        _exportActions = [[HRMovieExportActions alloc] initWithMovie:movie selection:_selection];
+        _exportActions.delegate = self;
         
         HRMovie *savedMovie = movie.hasSavedSelection ? movie : nil;
         if (!savedMovie) {
@@ -669,23 +662,23 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     else if (tag == HRActionSheetTagExport) {
         if (self.selection.isSeries && [self.selection.seasonsData count] > 0) {
             switch (index) {
-                case 0: [self downloadCurrentVideo]; break;
-                case 1: [self downloadEntireSeason]; break;
-                case 2: [self shareCurrentVideoM3U]; break;
-                case 3: [self shareEntireSeasonM3U]; break;
+                case 0: [self.exportActions downloadCurrentVideo]; break;
+                case 1: [self.exportActions downloadEntireSeason]; break;
+                case 2: [self.exportActions shareCurrentVideoM3U]; break;
+                case 3: [self.exportActions shareEntireSeasonM3U]; break;
                 default: break;
             }
         } else {
             switch (index) {
-                case 0: [self downloadCurrentVideo]; break;
-                case 1: [self shareCurrentVideoM3U]; break;
+                case 0: [self.exportActions downloadCurrentVideo]; break;
+                case 1: [self.exportActions shareCurrentVideoM3U]; break;
                 default: break;
             }
         }
     }
 }
 
-#pragma mark - Воспроизведение, Загрузка и M3U
+#pragma mark - Воспроизведение
 
 - (void)playCurrentVideoInPlayer
 {
@@ -724,180 +717,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     [self presentViewController:playerVC animated:YES completion:nil];
 }
 
-- (void)downloadCurrentVideo
-{
-    NSString *streamURL = [self.selection bestStreamURL];
-    if (!streamURL || [streamURL length] == 0) {
-        [self showSimpleAlertTitle:@"Ошибка" message:@"Прямая ссылка еще не получена."];
-        return;
-    }
-    
-    NSString *taskTitle = self.movie.title ?: @"Видео";
-    NSString *subTitle = self.selection.isSeries ? [NSString stringWithFormat:@"Сезон %ld, Серия %ld (%@)", (long)self.selection.season, (long)self.selection.episode, self.selection.quality] : [NSString stringWithFormat:@"Фильм (%@)", self.selection.quality];
-    NSString *taskId = self.selection.isSeries ? [NSString stringWithFormat:@"%@_s%ld_e%ld", self.movie.movieId, (long)self.selection.season, (long)self.selection.episode] : [NSString stringWithFormat:@"%@_movie", self.movie.movieId];
-    
-    [[HRDownloadManager sharedManager] downloadMovieTitle:taskTitle
-                                                 subtitle:subTitle
-                                                urlString:streamURL
-                                                   taskId:taskId
-                                             translatorId:self.selection.translatorId
-                                                  quality:self.selection.quality];
-    
-    [self showSimpleAlertTitle:@"Загрузка началась" message:@"Значок загрузок на главной стал зелёным. Загрузка продолжится в фоне."];
-}
-
-// Меню показываем из основного view, а на iPad направляем на кнопку «Скачать / Плейлист»
-- (CGRect)playlistMenuAnchorRect
-{
-    UIButton *downloadButton = self.headerView.downloadButton;
-    if (downloadButton.superview) {
-        return [self.view convertRect:downloadButton.bounds fromView:downloadButton];
-    }
-    return self.view.bounds;
-}
-
-- (void)shareCurrentVideoM3U
-{
-    NSString *streamURL = [self.selection bestStreamURL];
-    if (![streamURL length]) {
-        [self showSimpleAlertTitle:@"Ошибка" message:@"Прямая ссылка на видео еще не получена."];
-        return;
-    }
-    
-    NSString *title = self.selection.isSeries ? [NSString stringWithFormat:@"%@ - S%02ldE%02ld", self.movie.title, (long)self.selection.season, (long)self.selection.episode] : (self.movie.title ?: @"Видео");
-    NSString *content = [HRM3UExporter playlistContentForSingleVideoTitle:title urlString:streamURL];
-    
-    __weak typeof(self) weakSelf = self;
-    [self.m3uExporter presentOpenInMenuWithContent:content
-                                     suggestedName:title
-                                          fromRect:[self playlistMenuAnchorRect]
-                                            inView:self.view
-                                      errorHandler:^(NSString *errorTitle, NSString *errorMessage) {
-                                          [weakSelf showSimpleAlertTitle:errorTitle message:errorMessage];
-                                      }];
-}
-
-- (void)shareEntireSeasonM3U
-{
-    [self.spinner startAnimating];
-    NSArray *episodesList = [self.selection episodesForSelectedSeason];
-    // Пока идёт запрос, в карточке могут выбрать другой сезон
-    NSInteger season = self.selection.season;
-    
-    __weak typeof(self) weakSelf = self;
-    [HRStreamResolver fetchSeasonEpisodeStreamsForMovieId:self.movie.movieId
-                                             translatorId:self.selection.translatorId
-                                                   season:season
-                                             episodesList:episodesList
-                                         preferredQuality:self.selection.quality
-                                               completion:^(NSArray *resolvedEpisodes) {
-                                                   [weakSelf.spinner stopAnimating];
-                                                   if (![resolvedEpisodes count]) {
-                                                       [weakSelf showSimpleAlertTitle:@"Ошибка" message:@"Не удалось получить ссылки на серии сезона."];
-                                                       return;
-                                                   }
-                                                   
-                                                   NSString *missing = [HRStreamResolver missingEpisodesTextForList:episodesList resolvedEpisodes:resolvedEpisodes];
-                                                   [weakSelf openPlaylistForSeason:season episodes:resolvedEpisodes missingEpisodes:missing];
-                                               }];
-}
-
-- (void)openPlaylistForSeason:(NSInteger)season episodes:(NSArray *)episodes missingEpisodes:(NSString *)missing
-{
-    // Карточка уже не на экране: на iPad показ меню отсюда привёл бы к вылету
-    if (![self isViewLoaded] || !self.view.window) return;
-    
-    NSString *seasonTitle = [NSString stringWithFormat:@"Сезон %ld", (long)season];
-    NSString *m3u = [HRM3UExporter playlistContentForSeasonShowTitle:self.movie.title
-                                                         seasonTitle:seasonTitle
-                                                            episodes:episodes];
-    NSString *fileName = [NSString stringWithFormat:@"%@ - %@", self.movie.title ?: @"Видео", seasonTitle];
-    
-    if ([missing length] == 0) {
-        [self presentSeasonPlaylist:m3u fileName:fileName];
-        return;
-    }
-    
-    // Блок удерживает карточку, пока сообщение на экране: UIAlertView не удерживает своего делегата
-    void (^openMenu)(void) = ^{
-        [self presentSeasonPlaylist:m3u fileName:fileName];
-    };
-    self.playlistMenuAfterAlert = openMenu;
-    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Плейлист неполный"
-                                                    message:[NSString stringWithFormat:@"Не удалось получить ссылки: %@.", missing]
-                                                   delegate:self
-                                          cancelButtonTitle:@"OK"
-                                          otherButtonTitles:nil];
-    [alert show];
-}
-
-- (void)presentSeasonPlaylist:(NSString *)m3u fileName:(NSString *)fileName
-{
-    if (![self isViewLoaded] || !self.view.window) return;
-    
-    __weak typeof(self) weakSelf = self;
-    [self.m3uExporter presentOpenInMenuWithContent:m3u
-                                     suggestedName:fileName
-                                          fromRect:[self playlistMenuAnchorRect]
-                                            inView:self.view
-                                      errorHandler:^(NSString *errorTitle, NSString *errorMessage) {
-                                          [weakSelf showSimpleAlertTitle:errorTitle message:errorMessage];
-                                      }];
-}
-
-- (void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex
-{
-    void (^openMenu)(void) = self.playlistMenuAfterAlert;
-    self.playlistMenuAfterAlert = nil;
-    if (openMenu) openMenu();
-}
-
-- (void)downloadEntireSeason
-{
-    [self.spinner startAnimating];
-    NSArray *episodesList = [self.selection episodesForSelectedSeason];
-    // Пока идёт запрос, в карточке могут выбрать другой сезон, озвучку или качество
-    NSInteger season = self.selection.season;
-    NSInteger translatorId = self.selection.translatorId;
-    NSString *quality = self.selection.quality;
-    
-    [HRStreamResolver fetchSeasonEpisodeStreamsForMovieId:self.movie.movieId
-                                             translatorId:translatorId
-                                                   season:season
-                                             episodesList:episodesList
-                                         preferredQuality:quality
-                                               completion:^(NSArray *resolvedEpisodes) {
-                                                   [self.spinner stopAnimating];
-                                                   if (!resolvedEpisodes || [resolvedEpisodes count] == 0) {
-                                                       [self showSimpleAlertTitle:@"Ошибка" message:@"Не удалось получить список серий сезона."];
-                                                       return;
-                                                   }
-                                                   
-                                                   for (NSDictionary *ep in resolvedEpisodes) {
-                                                       NSString *epName = [ep objectForKey:@"title"];
-                                                       NSString *epUrl = [ep objectForKey:@"url"];
-                                                       NSNumber *epNum = [ep objectForKey:@"episode"];
-                                                       
-                                                       NSString *taskId = [NSString stringWithFormat:@"%@_s%ld_e%@", self.movie.movieId, (long)season, epNum];
-                                                       NSString *subTitle = [NSString stringWithFormat:@"Сезон %ld, %@", (long)season, epName];
-                                                       
-                                                       [[HRDownloadManager sharedManager] downloadMovieTitle:self.movie.title
-                                                                                                    subtitle:subTitle
-                                                                                                   urlString:epUrl
-                                                                                                      taskId:taskId
-                                                                                                translatorId:translatorId
-                                                                                                     quality:quality];
-                                                   }
-                                                   
-                                                   NSString *msg = [NSString stringWithFormat:@"Сезон %ld: в очередь загрузки добавлено серий: %lu", (long)season, (unsigned long)[resolvedEpisodes count]];
-                                                   NSString *missing = [HRStreamResolver missingEpisodesTextForList:episodesList resolvedEpisodes:resolvedEpisodes];
-                                                   if ([missing length] > 0) {
-                                                       msg = [msg stringByAppendingFormat:@"\n\nНе удалось получить ссылки: %@.", missing];
-                                                   }
-                                                   [self showSimpleAlertTitle:([missing length] > 0 ? @"Сезон добавлен не полностью" : @"Сезон в очереди") message:msg];
-                                               }];
-}
-
 - (void)showSimpleAlertTitle:(NSString *)title message:(NSString *)msg
 {
     UIAlertView *alert = [[UIAlertView alloc] initWithTitle:title
@@ -906,6 +725,32 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                           cancelButtonTitle:@"OK"
                                           otherButtonTitles:nil];
     [alert show];
+}
+
+#pragma mark - HRMovieExportActionsDelegate
+
+- (void)exportActions:(HRMovieExportActions *)actions setLoading:(BOOL)loading
+{
+    if (loading) {
+        [self.spinner startAnimating];
+    } else {
+        [self.spinner stopAnimating];
+    }
+}
+
+- (UIView *)viewForPlaylistMenu:(HRMovieExportActions *)actions
+{
+    return [self isViewLoaded] ? self.view : nil;
+}
+
+// Меню показываем из основного view, а на iPad направляем на кнопку «Скачать / Плейлист»
+- (CGRect)anchorRectForPlaylistMenu:(HRMovieExportActions *)actions
+{
+    UIButton *downloadButton = self.headerView.downloadButton;
+    if (downloadButton.superview) {
+        return [self.view convertRect:downloadButton.bounds fromView:downloadButton];
+    }
+    return self.view.bounds;
 }
 
 #pragma mark - HRGestureMoviePlayerDelegate
