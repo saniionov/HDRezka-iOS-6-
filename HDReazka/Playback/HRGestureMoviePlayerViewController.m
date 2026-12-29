@@ -9,6 +9,11 @@ static const NSTimeInterval kStartPositionTolerance = 15.0;
 static const NSTimeInterval kStartPositionRetryInterval = 4.0;
 static const NSInteger kStartPositionMaxAttempts = 3;
 
+// Шкалы яркости и громкости по краям экрана
+static const CGFloat kScaleWidth = 44.0f;
+static const CGFloat kScaleExtraHeight = 62.0f; // число сверху, значок снизу и отступы
+static const NSInteger kScaleIconTag = 1;
+
 @interface HRGestureMoviePlayerViewController () <UIGestureRecognizerDelegate>
 
 @property (nonatomic, strong) UIView *overlayContainer;
@@ -37,11 +42,13 @@ static const NSInteger kStartPositionMaxAttempts = 3;
 @property (nonatomic, strong) UIButton *btnNextTrack;
 @property (nonatomic, strong) UIButton *btnStepForward30;
 
-@property (nonatomic, strong) UIView *cardAdjustments;
-@property (nonatomic, strong) UIImageView *iconSunView;
+// Слева яркость, справа громкость
+@property (nonatomic, strong) UIView *brightnessScale;
 @property (nonatomic, strong) UISlider *brightnessSlider;
-@property (nonatomic, strong) UIImageView *iconSpeakerView;
+@property (nonatomic, strong) UILabel *brightnessValueLabel;
+@property (nonatomic, strong) UIView *volumeScale;
 @property (nonatomic, strong) UISlider *volumeSlider;
+@property (nonatomic, strong) UILabel *volumeValueLabel;
 
 @property (nonatomic, strong) MPVolumeView *systemVolumeInterceptor;
 @property (nonatomic, strong) NSTimer *playbackSyncTimer;
@@ -70,7 +77,8 @@ static const NSInteger kStartPositionMaxAttempts = 3;
 @property (nonatomic, assign) BOOL isPanLeftHalf;
 @property (nonatomic, assign) NSTimeInterval panInitialTime;
 @property (nonatomic, assign) NSTimeInterval targetSeekTime;
-@property (nonatomic, assign) CGFloat panInitialValue;
+@property (nonatomic, assign) CGFloat panLevel;         // яркость или громкость во время свайпа
+@property (nonatomic, assign) CGFloat levelSwipeLength; // длина свайпа от 0 до 100%
 
 @end
 
@@ -221,7 +229,6 @@ static const NSInteger kStartPositionMaxAttempts = 3;
     self.systemVolumeInterceptor.clipsToBounds = YES;
     self.systemVolumeInterceptor.alpha = 0.01f;
     [self.view addSubview:self.systemVolumeInterceptor];
-    [self syncVolumeSliderWithSystem];
     
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(onPlayerStateChanged:)
@@ -400,7 +407,6 @@ static const NSInteger kStartPositionMaxAttempts = 3;
 {
     if ([touch.view isKindOfClass:[UIControl class]]) return NO;
     if ([touch.view isDescendantOfView:self.cardPlayback]) return NO;
-    if ([touch.view isDescendantOfView:self.cardAdjustments]) return NO;
     if ([touch.view isDescendantOfView:self.topHUDBar]) return NO;
     return YES;
 }
@@ -433,11 +439,14 @@ static const NSInteger kStartPositionMaxAttempts = 3;
             self.isPanHorizontal = NO;
             self.isPanLeftHalf = (location.x < self.view.bounds.size.width / 2.0);
             
-            if (self.isPanLeftHalf) {
-                self.panInitialValue = [[UIScreen mainScreen] respondsToSelector:@selector(brightness)] ? [UIScreen mainScreen].brightness : 1.0f;
-            } else {
-                self.panInitialValue = [MPMusicPlayerController applicationMusicPlayer].volume;
-            }
+            self.panLevel = self.isPanLeftHalf ? [self currentBrightness] : [MPMusicPlayerController applicationMusicPlayer].volume;
+            [self changePanLevelTo:self.panLevel];
+            [pan setTranslation:CGPointZero inView:self.view];
+            
+            // При скрытых кнопках показываем только ту шкалу, которую меняют
+            [UIView animateWithDuration:0.15 animations:^{
+                (self.isPanLeftHalf ? self.brightnessScale : self.volumeScale).alpha = 1.0f;
+            }];
         }
     }
     else if (pan.state == UIGestureRecognizerStateChanged) {
@@ -462,20 +471,10 @@ static const NSInteger kStartPositionMaxAttempts = 3;
             self.lblScrubbingTime.text = [NSString stringWithFormat:@"%02ld:%02ld", (long)(self.targetSeekTime / 60), (long)((NSInteger)self.targetSeekTime % 60)];
             
         } else {
-            CGFloat deltaV = -translation.y / 200.0f;
-            CGFloat newValue = self.panInitialValue + deltaV;
-            if (newValue < 0.0f) newValue = 0.0f;
-            if (newValue > 1.0f) newValue = 1.0f;
-            
-            if (self.isPanLeftHalf) {
-                if ([[UIScreen mainScreen] respondsToSelector:@selector(setBrightness:)]) {
-                    [UIScreen mainScreen].brightness = newValue;
-                }
-                self.brightnessSlider.value = newValue;
-            } else {
-                [MPMusicPlayerController applicationMusicPlayer].volume = newValue;
-                self.volumeSlider.value = newValue;
-            }
+            // Сдвиг считаем от прошлого события: дойдя до края шкалы, можно сразу вести палец обратно
+            [pan setTranslation:CGPointZero inView:self.view];
+            CGFloat level = self.panLevel - translation.y / MAX(self.levelSwipeLength, 1.0f);
+            [self changePanLevelTo:MAX(0.0f, MIN(level, 1.0f))];
         }
     }
     else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
@@ -486,6 +485,11 @@ static const NSInteger kStartPositionMaxAttempts = 3;
             [UIView animateWithDuration:0.25 animations:^{
                 self.scrubbingIndicatorView.alpha = 0.0f;
             }];
+        } else if (!self.isHUDVisible) {
+            [UIView animateWithDuration:0.25 delay:0.6 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+                self.brightnessScale.alpha = 0.0f;
+                self.volumeScale.alpha = 0.0f;
+            } completion:nil];
         }
         
         if (self.isHUDVisible) {
@@ -520,8 +524,12 @@ static const NSInteger kStartPositionMaxAttempts = 3;
     CGFloat sliderW = (rightEdge - 56.0f - 6.0f) - sliderX;
     self.timelineSlider.frame = CGRectMake(sliderX, 13, sliderW, 24);
     
+    CGFloat scaleMargin = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) ? 16.0f : 8.0f;
+    CGFloat scaleSpace = scaleMargin + kScaleWidth + 8.0f; // место, которое шкала занимает у края
+    
+    // В горизонтальной ориентации панель стоит между шкалами, в вертикальной под ними
     CGFloat maxCardW = 440.0f;
-    CGFloat basePadX = isLandscape ? 30.0f : 12.0f;
+    CGFloat basePadX = isLandscape ? scaleSpace : 12.0f;
     CGFloat cardW = screenW - (basePadX * 2.0f);
     
     if (cardW > maxCardW) {
@@ -531,14 +539,26 @@ static const NSInteger kStartPositionMaxAttempts = 3;
     
     // Компактные высоты для горизонтальной ориентации и для экрана 3.5" (4S)
     CGFloat card1H = (isLandscape || isSmallScreen) ? 68.0f : 88.0f;
-    CGFloat card2H = (isLandscape || isSmallScreen) ? 68.0f : 88.0f;
-    CGFloat cardGap = (isLandscape || isSmallScreen) ? 6.0f : 10.0f;
     CGFloat bottomMargin = (isLandscape || isSmallScreen) ? 8.0f : 16.0f;
-    
-    CGFloat totalConsoleH = card1H + card2H + cardGap + bottomMargin;
-    CGFloat startY = screenH - totalConsoleH;
+    CGFloat startY = screenH - card1H - bottomMargin;
     
     self.cardPlayback.frame = CGRectMake(padX, startY, cardW, card1H);
+    
+    // Полный ход чуть меньше половины экрана: весь диапазон проходится одним движением даже от середины.
+    // Свайп такой же длины, как шкала, поэтому ползунок идёт вровень с пальцем
+    CGFloat scaleTop = 50.0f + 8.0f;
+    CGFloat scaleBottom = (padX >= scaleSpace) ? screenH - 8.0f : startY - 8.0f;
+    CGFloat thumbW = self.brightnessSlider.currentThumbImage.size.width;
+    CGFloat scaleH = MIN(screenH * 0.45f, 300.0f) + thumbW + kScaleExtraHeight;
+    scaleH = floorf(MIN(scaleH, scaleBottom - scaleTop));
+    self.levelSwipeLength = scaleH - kScaleExtraHeight - thumbW;
+    
+    CGFloat scaleY = floorf((screenH - scaleH) / 2.0f);
+    scaleY = MAX(scaleTop, MIN(scaleY, scaleBottom - scaleH));
+    self.brightnessScale.frame = CGRectMake(scaleMargin, scaleY, kScaleWidth, scaleH);
+    self.volumeScale.frame = CGRectMake(screenW - scaleMargin - kScaleWidth, scaleY, kScaleWidth, scaleH);
+    [self layoutScale:self.brightnessScale slider:self.brightnessSlider label:self.brightnessValueLabel];
+    [self layoutScale:self.volumeScale slider:self.volumeSlider label:self.volumeValueLabel];
     
     CGFloat midX = cardW / 2.0f;
     CGFloat midY = card1H / 2.0f;
@@ -551,17 +571,6 @@ static const NSInteger kStartPositionMaxAttempts = 3;
     self.btnPreviousTrack.center = CGPointMake(colW * 1.55f, midY);
     self.btnNextTrack.center = CGPointMake(colW * 3.45f, midY);
     self.btnStepForward30.center = CGPointMake(colW * 4.45f, midY);
-    
-    self.cardAdjustments.frame = CGRectMake(padX, startY + card1H + cardGap, cardW, card2H);
-    
-    CGFloat row1Y = (isLandscape || isSmallScreen) ? 8.0f : 14.0f;
-    CGFloat row2Y = (isLandscape || isSmallScreen) ? 38.0f : 50.0f;
-    
-    self.iconSunView.frame = CGRectMake(16, row1Y, 24, 24);
-    self.brightnessSlider.frame = CGRectMake(54, row1Y, cardW - 72, 24);
-    
-    self.iconSpeakerView.frame = CGRectMake(16, row2Y, 24, 24);
-    self.volumeSlider.frame = CGRectMake(54, row2Y, cardW - 72, 24);
 }
 
 #pragma mark - Векторная Графика
@@ -926,33 +935,100 @@ static const NSInteger kStartPositionMaxAttempts = 3;
     [self.btnStepForward30 addTarget:self action:@selector(onStepForward30Tapped) forControlEvents:UIControlEventTouchUpInside];
     [self.cardPlayback addSubview:self.btnStepForward30];
     
-    self.cardAdjustments = [[UIView alloc] init];
-    self.cardAdjustments.backgroundColor = cardBg;
-    self.cardAdjustments.layer.cornerRadius = 10.0f;
-    self.cardAdjustments.layer.borderWidth = 1.0f;
-    self.cardAdjustments.layer.borderColor = cardBorder;
-    [self.overlayContainer addSubview:self.cardAdjustments];
+    self.brightnessSlider = [self createLevelSlider];
+    self.brightnessValueLabel = [self createLevelLabel];
+    self.brightnessScale = [self createScaleWithIcon:[self drawSunIcon] slider:self.brightnessSlider label:self.brightnessValueLabel];
     
-    self.iconSunView = [[UIImageView alloc] initWithImage:[self drawSunIcon]];
-    [self.cardAdjustments addSubview:self.iconSunView];
+    self.volumeSlider = [self createLevelSlider];
+    self.volumeValueLabel = [self createLevelLabel];
+    self.volumeScale = [self createScaleWithIcon:[self drawSpeakerIcon] slider:self.volumeSlider label:self.volumeValueLabel];
     
-    self.brightnessSlider = [[UISlider alloc] init];
-    [self.brightnessSlider setMinimumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.90 green:0.10 blue:0.14 alpha:1.0]] forState:UIControlStateNormal];
-    [self.brightnessSlider setMaximumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.16 green:0.18 blue:0.22 alpha:1.0]] forState:UIControlStateNormal];
-    [self.brightnessSlider setThumbImage:[self customThumbImage] forState:UIControlStateNormal];
-    self.brightnessSlider.value = [[UIScreen mainScreen] respondsToSelector:@selector(brightness)] ? [UIScreen mainScreen].brightness : 1.0f;
-    [self.brightnessSlider addTarget:self action:@selector(onBrightnessChanged:) forControlEvents:UIControlEventValueChanged];
-    [self.cardAdjustments addSubview:self.brightnessSlider];
+    [self syncScalesWithSystem];
+}
+
+#pragma mark - Шкалы яркости и громкости
+
+- (UISlider *)createLevelSlider
+{
+    UISlider *slider = [[UISlider alloc] init];
+    [slider setMinimumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.90 green:0.10 blue:0.14 alpha:1.0]] forState:UIControlStateNormal];
+    [slider setMaximumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.16 green:0.18 blue:0.22 alpha:1.0]] forState:UIControlStateNormal];
+    [slider setThumbImage:[self customThumbImage] forState:UIControlStateNormal];
+    slider.transform = CGAffineTransformMakeRotation(-M_PI_2); // минимум внизу
+    return slider;
+}
+
+- (UILabel *)createLevelLabel
+{
+    UILabel *label = [[UILabel alloc] init];
+    label.backgroundColor = [UIColor clearColor];
+    label.textColor = [UIColor whiteColor];
+    label.font = [UIFont boldSystemFontOfSize:12.0f];
+    label.textAlignment = NSTextAlignmentCenter;
+    return label;
+}
+
+// Шкала только показывает уровень. Касания проходят сквозь неё к жестам, поэтому менять уровень
+// можно свайпом и по самой шкале, и по всей половине экрана
+- (UIView *)createScaleWithIcon:(UIImage *)icon slider:(UISlider *)slider label:(UILabel *)label
+{
+    UIView *scale = [[UIView alloc] init];
+    scale.backgroundColor = [UIColor colorWithRed:0.06 green:0.07 blue:0.09 alpha:0.80];
+    scale.layer.cornerRadius = 10.0f;
+    scale.userInteractionEnabled = NO;
+    [self.overlayContainer addSubview:scale];
     
-    self.iconSpeakerView = [[UIImageView alloc] initWithImage:[self drawSpeakerIcon]];
-    [self.cardAdjustments addSubview:self.iconSpeakerView];
+    UIImageView *iconView = [[UIImageView alloc] initWithImage:icon];
+    iconView.tag = kScaleIconTag;
+    [scale addSubview:iconView];
+    [scale addSubview:slider];
+    [scale addSubview:label];
+    return scale;
+}
+
+- (void)layoutScale:(UIView *)scale slider:(UISlider *)slider label:(UILabel *)label
+{
+    CGFloat height = scale.bounds.size.height;
+    CGFloat midX = kScaleWidth / 2.0f;
     
-    self.volumeSlider = [[UISlider alloc] init];
-    [self.volumeSlider setMinimumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.90 green:0.10 blue:0.14 alpha:1.0]] forState:UIControlStateNormal];
-    [self.volumeSlider setMaximumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.16 green:0.18 blue:0.22 alpha:1.0]] forState:UIControlStateNormal];
-    [self.volumeSlider setThumbImage:[self customThumbImage] forState:UIControlStateNormal];
-    [self.volumeSlider addTarget:self action:@selector(onVolumeChanged:) forControlEvents:UIControlEventValueChanged];
-    [self.cardAdjustments addSubview:self.volumeSlider];
+    label.frame = CGRectMake(0.0f, 6.0f, kScaleWidth, 16.0f);
+    [scale viewWithTag:kScaleIconTag].frame = CGRectMake(midX - 12.0f, height - 32.0f, 24.0f, 24.0f);
+    
+    // У повёрнутого элемента frame задавать нельзя, только bounds и center
+    CGFloat sliderLength = height - kScaleExtraHeight;
+    slider.bounds = CGRectMake(0.0f, 0.0f, sliderLength, 24.0f);
+    slider.center = CGPointMake(midX, 26.0f + sliderLength / 2.0f);
+}
+
+- (void)syncScalesWithSystem
+{
+    [self showLevel:[self currentBrightness] slider:self.brightnessSlider label:self.brightnessValueLabel];
+    [self showLevel:[MPMusicPlayerController applicationMusicPlayer].volume slider:self.volumeSlider label:self.volumeValueLabel];
+}
+
+- (CGFloat)currentBrightness
+{
+    return [[UIScreen mainScreen] respondsToSelector:@selector(brightness)] ? [UIScreen mainScreen].brightness : 1.0f;
+}
+
+- (void)showLevel:(CGFloat)level slider:(UISlider *)slider label:(UILabel *)label
+{
+    slider.value = level;
+    label.text = [NSString stringWithFormat:@"%ld", (long)lroundf(level * 100.0f)];
+}
+
+- (void)changePanLevelTo:(CGFloat)level
+{
+    self.panLevel = level;
+    if (self.isPanLeftHalf) {
+        if ([[UIScreen mainScreen] respondsToSelector:@selector(setBrightness:)]) {
+            [UIScreen mainScreen].brightness = level;
+        }
+        [self showLevel:level slider:self.brightnessSlider label:self.brightnessValueLabel];
+    } else {
+        [MPMusicPlayerController applicationMusicPlayer].volume = level;
+        [self showLevel:level slider:self.volumeSlider label:self.volumeValueLabel];
+    }
 }
 
 #pragma mark - Закрытие
@@ -1161,17 +1237,6 @@ static const NSInteger kStartPositionMaxAttempts = 3;
     }
 }
 
-- (void)syncVolumeSliderWithSystem
-{
-    self.volumeSlider.value = [MPMusicPlayerController applicationMusicPlayer].volume;
-}
-
-- (void)onVolumeChanged:(UISlider *)slider
-{
-    [MPMusicPlayerController applicationMusicPlayer].volume = slider.value;
-    [self scheduleControlsHiding];
-}
-
 #pragma mark - Видимость HUD
 
 - (void)toggleHUDVisibility
@@ -1189,11 +1254,14 @@ static const NSInteger kStartPositionMaxAttempts = 3;
     [self.autoHideHUDTimer invalidate];
     
     [self ensureOverlayOnTop];
+    // Громкость могли изменить кнопками на корпусе
+    [self syncScalesWithSystem];
     
     [UIView animateWithDuration:0.25 animations:^{
         self.topHUDBar.alpha = 1.0f;
         self.cardPlayback.alpha = 1.0f;
-        self.cardAdjustments.alpha = 1.0f;
+        self.brightnessScale.alpha = 1.0f;
+        self.volumeScale.alpha = 1.0f;
     }];
     
     if (self.moviePlayer.playbackState == MPMoviePlaybackStatePlaying) {
@@ -1210,7 +1278,8 @@ static const NSInteger kStartPositionMaxAttempts = 3;
     [UIView animateWithDuration:0.25 animations:^{
         self.topHUDBar.alpha = 0.0f;
         self.cardPlayback.alpha = 0.0f;
-        self.cardAdjustments.alpha = 0.0f;
+        self.brightnessScale.alpha = 0.0f;
+        self.volumeScale.alpha = 0.0f;
     }];
 }
 
