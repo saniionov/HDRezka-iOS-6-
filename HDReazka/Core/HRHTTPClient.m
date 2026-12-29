@@ -266,21 +266,21 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
 
 #pragma mark - Выполнение сетевых запросов
 
-- (void)GET:(NSString *)path
+- (HRHTTPRequest *)GET:(NSString *)path
  parameters:(NSDictionary *)parameters
  completion:(HRHTTPClientCompletionBlock)completion
 {
-    [self performRequestWithMethod:@"GET" path:path parameters:parameters completion:completion];
+    return [self performRequestWithMethod:@"GET" path:path parameters:parameters completion:completion];
 }
 
-- (void)POST:(NSString *)path
+- (HRHTTPRequest *)POST:(NSString *)path
   parameters:(NSDictionary *)parameters
   completion:(HRHTTPClientCompletionBlock)completion
 {
-    [self performRequestWithMethod:@"POST" path:path parameters:parameters completion:completion];
+    return [self performRequestWithMethod:@"POST" path:path parameters:parameters completion:completion];
 }
 
-- (void)performRequestWithMethod:(NSString *)method
+- (HRHTTPRequest *)performRequestWithMethod:(NSString *)method
                             path:(NSString *)path
                       parameters:(NSDictionary *)parameters
                       completion:(HRHTTPClientCompletionBlock)completion
@@ -364,12 +364,18 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
     
     BOOL isPublicMode = (self.authMode == HRAuthModePublic);
     
+    // completion хранится в самом запросе, чтобы экран освобождался в главном потоке
+    HRHTTPRequest *httpRequest = [[HRHTTPRequest alloc] initWithCompletion:completion];
+    
     [self.networkQueue addOperationWithBlock:^{
+        if (httpRequest.cancelled) return;
+        
         NSURLResponse *response = nil;
         NSError *error = nil;
-        NSData *data = [NSURLConnection sendSynchronousRequest:request
-                                             returningResponse:&response
-                                                         error:&error];
+        NSData *data = [httpRequest loadURLRequest:request
+                                 returningResponse:&response
+                                             error:&error];
+        if (httpRequest.cancelled) return;
         
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
         BOOL useAnubis = ([defaults objectForKey:kHRUseAnubisSolverKey] == nil) ? YES : [defaults boolForKey:kHRUseAnubisSolverKey];
@@ -403,9 +409,10 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
                     
                     response = nil;
                     error = nil;
-                    data = [NSURLConnection sendSynchronousRequest:request
-                                                 returningResponse:&response
-                                                             error:&error];
+                    data = [httpRequest loadURLRequest:request
+                              returningResponse:&response
+                                          error:&error];
+                    if (httpRequest.cancelled) return;
                     
                     NSHTTPURLResponse *retryHTTP = (NSHTTPURLResponse *)response;
                     BOOL stillChallenge = NO;
@@ -426,11 +433,10 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
         
         NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) {
-                completion(data, httpResponse, error);
-            }
+            [httpRequest finishWithData:data response:httpResponse error:error];
         });
     }];
+    return httpRequest;
 }
 
 - (NSString *)percentEscapeString:(NSString *)string

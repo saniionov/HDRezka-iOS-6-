@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import "HRHTTPRequest.h"
 
 #define kHRPublicUserAgent @"Mozilla/5.0 (iPhone; CPU iPhone OS 6_1_3 like Mac OS X) AppleWebKit/536.26 (KHTML, like Gecko) Version/6.0 Mobile/10B326 Safari/8536.25"
 
@@ -10,8 +11,6 @@ typedef NS_ENUM(NSInteger, HRAuthMode) {
     HRAuthModePersonal = 0,
     HRAuthModePublic = 1
 };
-
-typedef void (^HRHTTPClientCompletionBlock)(NSData *data, NSHTTPURLResponse *response, NSError *error);
 
 @interface HRHTTPClient : NSObject
 
@@ -35,11 +34,12 @@ typedef void (^HRHTTPClientCompletionBlock)(NSData *data, NSHTTPURLResponse *res
 // Удаляет логин, пароль и cookies зеркала. Полный сброс приложения: HRApplicationReset
 - (void)performAuthReset;
 
-- (void)GET:(NSString *)path
+// Возвращают запрос, который можно отменить. Удерживать его не обязательно
+- (HRHTTPRequest *)GET:(NSString *)path
  parameters:(NSDictionary *)parameters
  completion:(HRHTTPClientCompletionBlock)completion;
 
-- (void)POST:(NSString *)path
+- (HRHTTPRequest *)POST:(NSString *)path
   parameters:(NSDictionary *)parameters
   completion:(HRHTTPClientCompletionBlock)completion;
 
