@@ -21,7 +21,9 @@ typedef NS_ENUM(NSInteger, HRDownloadIndicatorState) {
 - (void)downloadMovieTitle:(NSString *)title
                   subtitle:(NSString *)subtitle
                  urlString:(NSString *)urlString
-                    taskId:(NSString *)taskId;
+                    taskId:(NSString *)taskId
+              translatorId:(NSInteger)translatorId
+                   quality:(NSString *)quality;
 
 // Управление задачей
 - (void)pauseTask:(HRDownloadTask *)task;

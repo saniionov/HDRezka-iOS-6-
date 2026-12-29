@@ -1363,7 +1363,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     [[HRDownloadManager sharedManager] downloadMovieTitle:taskTitle
                                                  subtitle:subTitle
                                                 urlString:streamURL
-                                                   taskId:taskId];
+                                                   taskId:taskId
+                                             translatorId:self.selectedTranslatorId
+                                                  quality:self.selectedQuality];
     
     [self showSimpleAlertTitle:@"Загрузка началась" message:@"Значок загрузок на главной стал зелёным. Загрузка продолжится в фоне."];
 }
@@ -1460,7 +1462,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                                        [[HRDownloadManager sharedManager] downloadMovieTitle:self.movie.title
                                                                                                     subtitle:subTitle
                                                                                                    urlString:epUrl
-                                                                                                      taskId:taskId];
+                                                                                                      taskId:taskId
+                                                                                                translatorId:self.selectedTranslatorId
+                                                                                                     quality:self.selectedQuality];
                                                    }
                                                    
                                                    NSString *msg = [NSString stringWithFormat:@"В очередь загрузки добавлено серий: %lu", (unsigned long)[resolvedEpisodes count]];

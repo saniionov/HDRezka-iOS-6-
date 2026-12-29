@@ -20,4 +20,11 @@ typedef NS_ENUM(NSInteger, HRDownloadStatus) {
 @property (nonatomic, assign) long long downloadedBytes;
 @property (nonatomic, assign) float progress;         // 0.0 .. 1.0
 
+// Нужны, чтобы заново запросить ссылку: ссылки CDN со временем перестают работать
+@property (nonatomic, assign) NSInteger translatorId;
+@property (nonatomic, copy) NSString *quality;
+
+@property (nonatomic, copy) NSString *errorText;      // Причина ошибки для списка загрузок
+@property (nonatomic, assign) BOOL linkRefreshAttempted; // Ссылка уже обновлялась в этой попытке
+
 @end

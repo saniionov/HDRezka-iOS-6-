@@ -330,7 +330,7 @@
     } else if (task.status == HRDownloadStatusPaused) {
         return [NSString stringWithFormat:@"Пауза (%.0f%%)", task.progress * 100.0f];
     } else if (task.status == HRDownloadStatusFailed) {
-        return @"Ошибка загрузки";
+        return ([task.errorText length] > 0) ? [NSString stringWithFormat:@"Ошибка: %@", task.errorText] : @"Ошибка загрузки";
     } else if (task.status == HRDownloadStatusWaiting) {
         return @"В очереди...";
     } else if (task.status == HRDownloadStatusDownloading) {

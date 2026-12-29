@@ -1,8 +1,10 @@
 #import "HRDownloadManager.h"
 #import "HRHTTPClient.h"
+#import "HRStreamResolver.h"
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <dlfcn.h>
+#import <limits.h>
 
 #define kMaxConcurrentDownloads 2
 #define kHRMetadataStoreKey @"HRDownloadMetadata"
@@ -25,6 +27,8 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
 @property (nonatomic, assign) IOPMAssertionID powerAssertion;
 @property (nonatomic, assign) UIBackgroundTaskIdentifier bgTask;
 @property (nonatomic, strong) NSMutableArray *waitingTaskIDs;
+// taskId -> уникальный объект запроса: пока ссылка обновляется, задача занимает место в очереди
+@property (nonatomic, strong) NSMutableDictionary *linkRequests;
 
 // Бесконечный фоновый аудиоплеер для обхода 10-минутного лимита
 @property (nonatomic, strong) AVAudioPlayer *silentAudioPlayer;
@@ -51,6 +55,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
         _activeConnections = [[NSMutableDictionary alloc] init];
         _fileHandles = [[NSMutableDictionary alloc] init];
         _waitingTaskIDs = [[NSMutableArray alloc] init];
+        _linkRequests = [[NSMutableDictionary alloc] init];
         _powerAssertion = 0;
         _bgTask = UIBackgroundTaskInvalid;
         
@@ -177,7 +182,11 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
                                @"title": task.title ?: @"",
                                @"subtitle": task.subtitle ?: @"",
                                @"totalBytes": @(task.totalBytes),
-                               @"status": @(task.status)
+                               @"status": @(task.status),
+                               @"fileName": [task.localFilePath lastPathComponent] ?: @"",
+                               @"url": task.remoteURLString ?: @"",
+                               @"translatorId": @(task.translatorId),
+                               @"quality": task.quality ?: @""
                                };
     [meta setObject:taskInfo forKey:task.taskId];
     
@@ -196,58 +205,93 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     }
 }
 
+// Имя файла: "Название - Серия (taskId).mp4", в старых версиях просто "taskId.mp4"
+- (NSString *)taskIdFromFileName:(NSString *)fileName
+{
+    NSString *baseName = [fileName stringByDeletingPathExtension];
+    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"\\((\\d+_(?:movie|s\\d+_e\\d+))\\)$" options:0 error:nil];
+    NSTextCheckingResult *match = [regex firstMatchInString:baseName options:0 range:NSMakeRange(0, [baseName length])];
+    return match ? [baseName substringWithRange:[match rangeAtIndex:1]] : baseName;
+}
+
+- (void)fillTask:(HRDownloadTask *)task fromMetadata:(NSDictionary *)taskInfo
+{
+    task.title = [taskInfo objectForKey:@"title"];
+    task.subtitle = [taskInfo objectForKey:@"subtitle"];
+    task.totalBytes = [[taskInfo objectForKey:@"totalBytes"] longLongValue];
+    task.remoteURLString = [taskInfo objectForKey:@"url"];
+    task.translatorId = [[taskInfo objectForKey:@"translatorId"] integerValue];
+    task.quality = [taskInfo objectForKey:@"quality"];
+}
+
 - (void)restoreExistingDownloads
 {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSDictionary *meta = [defaults dictionaryForKey:kHRMetadataStoreKey];
+    NSMutableSet *restoredIds = [NSMutableSet set];
     
     NSString *dir = [self downloadsDirectory];
     NSArray *files = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil];
     
     for (NSString *fileName in files) {
-        if ([fileName hasSuffix:@".mp4"]) {
-            NSString *fullPath = [dir stringByAppendingPathComponent:fileName];
-            NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:fullPath error:nil];
-            long long fileSize = [[attrs objectForKey:NSFileSize] longLongValue];
-            
-            if (fileSize > 0) {
-                HRDownloadTask *task = [[HRDownloadTask alloc] init];
-                task.taskId = [fileName stringByDeletingPathExtension];
-                task.localFilePath = fullPath;
-                task.downloadedBytes = fileSize;
-                
-                NSDictionary *taskInfo = [meta objectForKey:task.taskId];
-                if (taskInfo) {
-                    task.title = [taskInfo objectForKey:@"title"];
-                    task.subtitle = [taskInfo objectForKey:@"subtitle"];
-                    task.totalBytes = [[taskInfo objectForKey:@"totalBytes"] longLongValue];
-                    
-                    NSInteger savedStatus = [[taskInfo objectForKey:@"status"] integerValue];
-                    if (savedStatus == HRDownloadStatusDownloading || savedStatus == HRDownloadStatusWaiting) {
-                        task.status = HRDownloadStatusPaused;
-                    } else {
-                        task.status = savedStatus;
-                    }
-                } else {
-                    task.title = task.taskId;
-                    task.subtitle = @"Локальный файл";
-                    task.totalBytes = fileSize;
-                    task.status = HRDownloadStatusFinished;
-                }
-                
-                if (task.totalBytes > 0 && task.downloadedBytes >= task.totalBytes) {
-                    task.status = HRDownloadStatusFinished;
-                    task.downloadedBytes = task.totalBytes;
-                    task.progress = 1.0f;
-                } else if (task.totalBytes > 0) {
-                    task.progress = (float)task.downloadedBytes / (float)task.totalBytes;
-                } else {
-                    task.progress = 0.0f;
-                }
-                
-                [_internalTasks addObject:task];
-            }
+        if (![fileName hasSuffix:@".mp4"]) continue;
+        
+        NSString *fullPath = [dir stringByAppendingPathComponent:fileName];
+        NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:fullPath error:nil];
+        long long fileSize = [[attrs objectForKey:NSFileSize] longLongValue];
+        if (fileSize <= 0) continue;
+        
+        HRDownloadTask *task = [[HRDownloadTask alloc] init];
+        task.taskId = [self taskIdFromFileName:fileName];
+        if ([restoredIds containsObject:task.taskId]) {
+            // Второй файл с тем же ID показываем отдельной записью
+            task.taskId = [fileName stringByDeletingPathExtension];
         }
+        task.localFilePath = fullPath;
+        task.downloadedBytes = fileSize;
+        
+        NSDictionary *taskInfo = [meta objectForKey:task.taskId];
+        if (taskInfo) {
+            [self fillTask:task fromMetadata:taskInfo];
+            
+            NSInteger savedStatus = [[taskInfo objectForKey:@"status"] integerValue];
+            if (task.totalBytes > 0) {
+                // Размер известен, поэтому готовность определяем по нему, а не по записанному статусу
+                BOOL isComplete = (fileSize >= task.totalBytes);
+                task.status = isComplete ? HRDownloadStatusFinished : HRDownloadStatusPaused;
+                task.progress = isComplete ? 1.0f : (float)fileSize / (float)task.totalBytes;
+            } else if (savedStatus == HRDownloadStatusFinished) {
+                task.status = HRDownloadStatusFinished;
+                task.progress = 1.0f;
+            } else {
+                task.status = HRDownloadStatusPaused;
+            }
+        } else {
+            task.title = [fileName stringByDeletingPathExtension];
+            task.subtitle = @"Локальный файл";
+            task.totalBytes = fileSize;
+            task.status = HRDownloadStatusFinished;
+            task.progress = 1.0f;
+        }
+        
+        [restoredIds addObject:task.taskId];
+        [_internalTasks addObject:task];
+    }
+    
+    // Задачи, которые стояли в очереди и ещё не успели создать файл
+    for (NSString *taskId in [[meta allKeys] sortedArrayUsingSelector:@selector(localizedStandardCompare:)]) {
+        if ([restoredIds containsObject:taskId]) continue;
+        
+        NSDictionary *taskInfo = [meta objectForKey:taskId];
+        NSString *fileName = [taskInfo objectForKey:@"fileName"];
+        if ([fileName length] == 0 || [[taskInfo objectForKey:@"status"] integerValue] == HRDownloadStatusFinished) continue;
+        
+        HRDownloadTask *task = [[HRDownloadTask alloc] init];
+        task.taskId = taskId;
+        task.localFilePath = [dir stringByAppendingPathComponent:fileName];
+        [self fillTask:task fromMetadata:taskInfo];
+        task.status = HRDownloadStatusPaused;
+        [_internalTasks addObject:task];
     }
 }
 
@@ -283,6 +327,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
 - (BOOL)clearAllDownloads
 {
     [self.waitingTaskIDs removeAllObjects];
+    [self.linkRequests removeAllObjects];
     
     NSArray *connections = [[self.activeConnections allValues] copy];
     [self.activeConnections removeAllObjects];
@@ -398,9 +443,14 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
 
 #pragma mark - Логика Очереди (Queue Limit)
 
+- (NSUInteger)busySlotCount
+{
+    return [self.activeConnections count] + [self.linkRequests count];
+}
+
 - (void)processDownloadQueue
 {
-    while (self.activeConnections.count < kMaxConcurrentDownloads && self.waitingTaskIDs.count > 0) {
+    while ([self busySlotCount] < kMaxConcurrentDownloads && self.waitingTaskIDs.count > 0) {
         NSString *nextTaskId = [self.waitingTaskIDs objectAtIndex:0];
         [self.waitingTaskIDs removeObjectAtIndex:0];
         
@@ -424,17 +474,20 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
                   subtitle:(NSString *)subtitle
                  urlString:(NSString *)urlString
                     taskId:(NSString *)taskId
+              translatorId:(NSInteger)translatorId
+                   quality:(NSString *)quality
 {
     if (!urlString || [urlString length] == 0) return;
     
     for (HRDownloadTask *t in self.internalTasks) {
         if ([t.taskId isEqualToString:taskId]) {
-            t.remoteURLString = urlString;
-            t.title = title;
-            t.subtitle = subtitle;
-            [self saveMetadataForTask:t];
-            
             if (t.status == HRDownloadStatusPaused || t.status == HRDownloadStatusFailed) {
+                t.remoteURLString = urlString;
+                t.title = title;
+                t.subtitle = subtitle;
+                t.translatorId = translatorId;
+                t.quality = quality;
+                [self saveMetadataForTask:t];
                 [self resumeTask:t];
             }
             return;
@@ -446,6 +499,8 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     task.title = title;
     task.subtitle = subtitle;
     task.remoteURLString = urlString;
+    task.translatorId = translatorId;
+    task.quality = quality;
     
     // Формируем понятное человеческое имя: "Название - Серия (taskId).mp4"
     NSMutableString *rawName = [NSMutableString string];
@@ -476,7 +531,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     [self saveMetadataForTask:task];
     [self.internalTasks addObject:task];
     
-    if (self.activeConnections.count < kMaxConcurrentDownloads) {
+    if ([self busySlotCount] < kMaxConcurrentDownloads) {
         [self startDownloadingTask:task];
     } else {
         task.status = HRDownloadStatusWaiting;
@@ -488,9 +543,20 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
 
 - (void)startDownloadingTask:(HRDownloadTask *)task
 {
+    task.errorText = nil;
     task.status = HRDownloadStatusDownloading;
-    [self saveMetadataForTask:task];
-    [self updatePowerAssertionState];
+    
+    NSURL *url = nil;
+    if ([task.remoteURLString length] > 0) {
+        url = [NSURL URLWithString:task.remoteURLString];
+        if (!url) {
+            url = [NSURL URLWithString:[task.remoteURLString stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]];
+        }
+    }
+    if (!url) {
+        [self refreshLinkForTask:task reason:@"Нет ссылки на видео"];
+        return;
+    }
     
     NSFileManager *fm = [NSFileManager defaultManager];
     if (![fm fileExistsAtPath:task.localFilePath]) {
@@ -498,11 +564,15 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     }
     
     NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:task.localFilePath];
+    if (!handle) {
+        [self failTask:task withText:@"Не удалось создать файл"];
+        return;
+    }
     [handle seekToEndOfFile];
     task.downloadedBytes = (long long)[handle offsetInFile];
     [self.fileHandles setObject:handle forKey:task.taskId];
     
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:task.remoteURLString]
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url
                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                    timeoutInterval:60.0];
     [req setValue:kHRPublicUserAgent forHTTPHeaderField:@"User-Agent"];
@@ -513,17 +583,17 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     }
     
     NSURLConnection *conn = [[NSURLConnection alloc] initWithRequest:req delegate:self startImmediately:NO];
+    [self.activeConnections setObject:conn forKey:task.taskId];
     [conn scheduleInRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     [conn start];
     
-    [self.activeConnections setObject:conn forKey:task.taskId];
+    [self saveMetadataForTask:task];
+    [self updatePowerAssertionState];
     [[NSNotificationCenter defaultCenter] postNotificationName:kHRDownloadProgressNotification object:task];
 }
 
-- (void)pauseTask:(HRDownloadTask *)task
+- (void)closeConnectionForTask:(HRDownloadTask *)task
 {
-    [self.waitingTaskIDs removeObject:task.taskId];
-    
     NSURLConnection *conn = [self.activeConnections objectForKey:task.taskId];
     if (conn) {
         [conn cancel];
@@ -532,9 +602,98 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     
     NSFileHandle *handle = [self.fileHandles objectForKey:task.taskId];
     if (handle) {
-        [handle closeFile];
+        @try { [handle closeFile]; } @catch (NSException *exception) {}
         [self.fileHandles removeObjectForKey:task.taskId];
     }
+}
+
+- (void)failTask:(HRDownloadTask *)task withText:(NSString *)text
+{
+    NSLog(@"[HRDownloadManager] Ошибка загрузки %@: %@", task.taskId, text);
+    [self.waitingTaskIDs removeObject:task.taskId];
+    [self.linkRequests removeObjectForKey:task.taskId];
+    [self closeConnectionForTask:task];
+    
+    task.status = HRDownloadStatusFailed;
+    task.errorText = text;
+    [self saveMetadataForTask:task];
+    
+    [self updatePowerAssertionState];
+    [[NSNotificationCenter defaultCenter] postNotificationName:kHRDownloadProgressNotification object:task];
+    [self processDownloadQueue];
+}
+
+// Файл на сервере другой (сменилось качество или озвучка): докачивать его к старому нельзя
+- (void)restartTaskFromZero:(HRDownloadTask *)task
+{
+    [self closeConnectionForTask:task];
+    [[NSFileManager defaultManager] removeItemAtPath:task.localFilePath error:nil];
+    task.downloadedBytes = 0;
+    task.totalBytes = 0;
+    task.progress = 0.0f;
+    [self startDownloadingTask:task];
+}
+
+#pragma mark - Обновление устаревшей ссылки
+
+- (void)refreshLinkForTask:(HRDownloadTask *)task reason:(NSString *)reason
+{
+    [self closeConnectionForTask:task];
+    
+    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"^(\\d+)_(?:movie|s(\\d+)_e(\\d+))$" options:0 error:nil];
+    NSTextCheckingResult *match = [regex firstMatchInString:task.taskId options:0 range:NSMakeRange(0, [task.taskId length])];
+    
+    if (!match || task.translatorId <= 0) {
+        // Загрузка из старой версии: озвучка не записана, ссылку можно получить только из карточки
+        [self failTask:task withText:[reason stringByAppendingString:@". Скачайте ещё раз из карточки"]];
+        return;
+    }
+    if (task.linkRefreshAttempted) {
+        [self failTask:task withText:reason];
+        return;
+    }
+    task.linkRefreshAttempted = YES;
+    task.status = HRDownloadStatusDownloading;
+    
+    NSString *movieId = [task.taskId substringWithRange:[match rangeAtIndex:1]];
+    BOOL isSeries = ([match rangeAtIndex:2].location != NSNotFound);
+    NSInteger season = isSeries ? [[task.taskId substringWithRange:[match rangeAtIndex:2]] integerValue] : 0;
+    NSInteger episode = isSeries ? [[task.taskId substringWithRange:[match rangeAtIndex:3]] integerValue] : 0;
+    
+    NSObject *request = [[NSObject alloc] init];
+    [self.linkRequests setObject:request forKey:task.taskId];
+    [self saveMetadataForTask:task];
+    [self updatePowerAssertionState];
+    [[NSNotificationCenter defaultCenter] postNotificationName:kHRDownloadProgressNotification object:task];
+    
+    [HRStreamResolver fetchStreamsForMovieId:movieId
+                                translatorId:task.translatorId
+                                      season:season
+                                     episode:episode
+                                    isSeries:isSeries
+                                      action:(isSeries ? @"get_stream" : @"get_movie")
+                                  completion:^(NSDictionary *streams, NSString *subtitles, NSArray *updatedSeasonsData, NSError *error) {
+                                      // Пока ждали ответ, загрузку поставили на паузу или удалили
+                                      if ([self.linkRequests objectForKey:task.taskId] != request) return;
+                                      [self.linkRequests removeObjectForKey:task.taskId];
+                                      
+                                      NSString *quality = [HRStreamResolver bestQualityKeyFromStreams:streams preferredQuality:task.quality];
+                                      NSString *newURL = quality ? [streams objectForKey:quality] : nil;
+                                      if ([newURL length] == 0) {
+                                          [self failTask:task withText:@"Не удалось обновить ссылку"];
+                                          return;
+                                      }
+                                      
+                                      task.remoteURLString = newURL;
+                                      [self startDownloadingTask:task];
+                                  }];
+}
+
+- (void)pauseTask:(HRDownloadTask *)task
+{
+    [self.waitingTaskIDs removeObject:task.taskId];
+    [self.linkRequests removeObjectForKey:task.taskId];
+    [self closeConnectionForTask:task];
     
     task.status = HRDownloadStatusPaused;
     [self saveMetadataForTask:task];
@@ -557,7 +716,9 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
         return;
     }
     
-    if (self.activeConnections.count < kMaxConcurrentDownloads) {
+    task.linkRefreshAttempted = NO;
+    
+    if ([self busySlotCount] < kMaxConcurrentDownloads) {
         [self startDownloadingTask:task];
     } else {
         if (![self.waitingTaskIDs containsObject:task.taskId]) {
@@ -584,6 +745,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
 - (void)pauseAllTasks
 {
     [self.waitingTaskIDs removeAllObjects];
+    [self.linkRequests removeAllObjects];
     
     NSArray *keys = [self.activeConnections allKeys];
     for (NSString *tId in keys) {
@@ -632,41 +794,100 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     return nil;
 }
 
+// Полный размер файла из заголовка "Content-Range: bytes 100-199/200" или "bytes */200"
+- (long long)totalSizeFromContentRange:(NSHTTPURLResponse *)response
+{
+    NSString *contentRange = nil;
+    NSDictionary *headers = [response allHeaderFields];
+    for (NSString *name in headers) {
+        if ([name caseInsensitiveCompare:@"Content-Range"] == NSOrderedSame) {
+            contentRange = [headers objectForKey:name];
+            break;
+        }
+    }
+    NSRange slash = [contentRange rangeOfString:@"/"];
+    if (!contentRange || slash.location == NSNotFound) return 0;
+    return [[contentRange substringFromIndex:slash.location + 1] longLongValue];
+}
+
+- (long long)freeDiskSpace
+{
+    NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfFileSystemForPath:[self downloadsDirectory] error:nil];
+    NSNumber *freeSize = [attrs objectForKey:NSFileSystemFreeSize];
+    return freeSize ? [freeSize longLongValue] : LLONG_MAX;
+}
+
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response
 {
     HRDownloadTask *task = [self taskForConnection:connection];
     if (!task) return;
     
+    NSInteger statusCode = 200;
+    long long fullSize = 0;
     if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-        NSInteger statusCode = [(NSHTTPURLResponse *)response statusCode];
-        
-        if (statusCode == 416) {
-            if (task.downloadedBytes > 0 && task.downloadedBytes >= task.totalBytes) {
-                [connection cancel];
-                [self connectionDidFinishLoading:connection];
-            } else {
-                [connection cancel];
-                [self connection:connection didFailWithError:[NSError errorWithDomain:@"HRManager" code:416 userInfo:nil]];
-            }
-            return;
+        statusCode = [(NSHTTPURLResponse *)response statusCode];
+        fullSize = [self totalSizeFromContentRange:(NSHTTPURLResponse *)response];
+    }
+    
+    if (statusCode == 416) {
+        long long knownSize = (fullSize > 0) ? fullSize : task.totalBytes;
+        if (knownSize > 0 && task.downloadedBytes == knownSize) {
+            task.totalBytes = knownSize;
+            [connection cancel];
+            [self connectionDidFinishLoading:connection];
+        } else if (task.downloadedBytes > 0) {
+            [self restartTaskFromZero:task];
+        } else {
+            [self failTask:task withText:@"Сервер отклонил запрос (код 416)"];
         }
-        
-        if (statusCode == 200 && task.downloadedBytes > 0) {
-            NSFileHandle *handle = [self.fileHandles objectForKey:task.taskId];
-            [handle truncateFileAtOffset:0];
-            task.downloadedBytes = 0;
-        }
+        return;
+    }
+    
+    // Страница ошибки вместо видео: в файл её писать нельзя
+    NSString *mimeType = [[response MIMEType] lowercaseString];
+    BOOL isErrorPage = [mimeType isEqualToString:@"text/html"] || [mimeType isEqualToString:@"application/json"];
+    
+    if (statusCode == 401 || statusCode == 403 || statusCode == 404 || statusCode == 410 ||
+        ((statusCode == 200 || statusCode == 206) && isErrorPage)) {
+        [self refreshLinkForTask:task reason:@"Ссылка устарела или недоступна"];
+        return;
+    }
+    if (statusCode != 200 && statusCode != 206) {
+        [self failTask:task withText:[NSString stringWithFormat:@"Ошибка сервера (код %ld)", (long)statusCode]];
+        return;
     }
     
     long long expected = [response expectedContentLength];
-    if (expected != NSURLResponseUnknownLength) {
-        if ([(NSHTTPURLResponse *)response statusCode] == 206) {
-            task.totalBytes = task.downloadedBytes + expected;
-        } else {
-            task.totalBytes = expected;
+    if (expected < 0) expected = 0;
+    
+    if (statusCode == 206) {
+        if (fullSize <= 0 && expected > 0) fullSize = task.downloadedBytes + expected;
+        if (task.downloadedBytes > 0 && task.totalBytes > 0 && fullSize > 0 && fullSize != task.totalBytes) {
+            [self restartTaskFromZero:task];
+            return;
         }
-        [self saveMetadataForTask:task];
+    } else {
+        // Сервер отдаёт файл целиком: начинаем запись сначала
+        if (task.downloadedBytes > 0) {
+            [[self.fileHandles objectForKey:task.taskId] truncateFileAtOffset:0];
+            task.downloadedBytes = 0;
+            task.progress = 0.0f;
+        }
+        fullSize = expected;
     }
+    
+    if (expected > 0) {
+        long long freeSpace = [self freeDiskSpace];
+        if (expected > freeSpace) {
+            [self failTask:task withText:[NSString stringWithFormat:@"Мало места: нужно %.0f МБ, свободно %.0f МБ",
+                                          (double)expected / (1024.0 * 1024.0), (double)freeSpace / (1024.0 * 1024.0)]];
+            return;
+        }
+    }
+    
+    task.linkRefreshAttempted = NO;
+    task.totalBytes = fullSize;
+    [self saveMetadataForTask:task];
 }
 
 - (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data
@@ -675,16 +896,22 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     if (!task) return;
     
     NSFileHandle *handle = [self.fileHandles objectForKey:task.taskId];
-    if (handle) {
+    if (!handle) return;
+    
+    @try {
         [handle writeData:data];
-        task.downloadedBytes += [data length];
-        
-        if (task.totalBytes > 0) {
-            task.progress = (float)task.downloadedBytes / (float)task.totalBytes;
-        }
-        
-        [[NSNotificationCenter defaultCenter] postNotificationName:kHRDownloadProgressNotification object:task];
     }
+    @catch (NSException *exception) {
+        NSLog(@"[HRDownloadManager] Ошибка записи: %@", exception);
+        [self failTask:task withText:@"Не удалось записать файл, проверьте свободное место"];
+        return;
+    }
+    
+    task.downloadedBytes += [data length];
+    if (task.totalBytes > 0) {
+        task.progress = (float)task.downloadedBytes / (float)task.totalBytes;
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:kHRDownloadProgressNotification object:task];
 }
 
 - (void)connectionDidFinishLoading:(NSURLConnection *)connection
@@ -692,13 +919,14 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     HRDownloadTask *task = [self taskForConnection:connection];
     if (!task) return;
     
-    NSFileHandle *handle = [self.fileHandles objectForKey:task.taskId];
-    if (handle) {
-        [handle closeFile];
-        [self.fileHandles removeObjectForKey:task.taskId];
+    if (task.downloadedBytes == 0 || task.downloadedBytes < task.totalBytes) {
+        [self failTask:task withText:@"Соединение прервано"];
+        return;
     }
-    [self.activeConnections removeObjectForKey:task.taskId];
     
+    [self closeConnectionForTask:task];
+    
+    task.totalBytes = task.downloadedBytes;
     task.status = HRDownloadStatusFinished;
     task.progress = 1.0f;
     [self saveMetadataForTask:task];
@@ -714,11 +942,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     HRDownloadTask *task = [self taskForConnection:connection];
     if (!task) return;
     
-    [self pauseTask:task];
-    task.status = HRDownloadStatusFailed;
-    [self saveMetadataForTask:task];
-    
-    [[NSNotificationCenter defaultCenter] postNotificationName:kHRDownloadProgressNotification object:task];
+    [self failTask:task withText:[error localizedDescription] ?: @"Соединение прервано"];
 }
 
 @end
