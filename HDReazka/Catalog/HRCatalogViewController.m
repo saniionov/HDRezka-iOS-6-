@@ -32,6 +32,8 @@ typedef enum {
 @property (nonatomic, strong) UILabel *messageLabel;
 @property (nonatomic, copy) NSString *loadedPath;
 @property (nonatomic, assign) NSUInteger loadGeneration;
+// Идущая загрузка списка. Вход в аккаунт сюда не попадает: его не отменяем
+@property (nonatomic, strong) HRHTTPRequest *catalogRequest;
 
 - (UIButton *)createCategoryButtonWithTitle:(NSString *)title cornerRadius:(CGFloat)cornerRadius tag:(NSInteger)tag;
 - (void)layoutGlossLayerForButton:(UIButton *)btn;
@@ -405,6 +407,9 @@ typedef enum {
         NSString *password = [defaults stringForKey:@"HR_AUTH_PASSWORD"] ?: @"";
         
         if ([login length] > 0 && [password length] > 0) {
+            // Каталог загрузится заново после входа, поэтому вход не должен ждать прежнюю загрузку
+            [self.catalogRequest cancel];
+            self.catalogRequest = nil;
             [client loginWithUsername:login
                              password:password
                            completion:^(BOOL success, NSError *error) {
@@ -466,9 +471,12 @@ typedef enum {
     self.messageLabel.hidden = YES;
     [self.loadingIndicator startAnimating];
     
-    [[HRHTTPClient sharedClient] GET:path parameters:nil completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+    // Прежний список больше не нужен: освобождаем сетевую очередь, не дожидаясь ответа
+    [self.catalogRequest cancel];
+    self.catalogRequest = [[HRHTTPClient sharedClient] GET:path parameters:nil completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
         // Уже выбрана другая категория или начат другой поиск
         if (generation != self.loadGeneration) return;
+        self.catalogRequest = nil;
         [self.loadingIndicator stopAnimating];
         
         NSInteger statusCode = [response statusCode];
