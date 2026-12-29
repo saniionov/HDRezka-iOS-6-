@@ -410,6 +410,7 @@ typedef enum {
             // Каталог загрузится заново после входа, поэтому вход не должен ждать прежнюю загрузку
             [self.catalogRequest cancel];
             self.catalogRequest = nil;
+            NSUInteger generation = self.loadGeneration;
             [client loginWithUsername:login
                              password:password
                            completion:^(BOOL success, NSError *error) {
@@ -423,6 +424,9 @@ typedef enum {
                                                                          otherButtonTitles:nil];
                                    [alert show];
                                }
+                               // За время входа начали поиск или выбрали категорию: этот запрос
+                               // стоит в очереди за входом и уйдёт уже с его cookies
+                               if (generation != self.loadGeneration) return;
                                [self loadCatalog];
                            }];
             return;
