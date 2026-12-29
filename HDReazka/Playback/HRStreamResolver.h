@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 
 @class HRMovie;
+@class HRHTTPRequest;
 
 // Домен и коды ошибок, которые возвращает HRStreamResolver
 extern NSString * const HRStreamResolverErrorDomain;
@@ -27,14 +28,24 @@ NSString *subtitles,
 NSArray *updatedSeasonsData,
 NSError *error);
 
+// Запрос ссылок на весь сезон: серии запрашиваются по одной
+@interface HRSeasonStreamsRequest : NSObject
+
+// Только из главного потока. completion после отмены не вызывается, оставшиеся серии не запрашиваются
+- (void)cancel;
+
+@end
+
+// Запросы возвращают объект для отмены (HRHTTPRequest), удерживать его не обязательно.
+// Вызывать из главного потока
 @interface HRStreamResolver : NSObject
 
 // 1. Полная загрузка и разбор страницы фильма/сериала
-+ (void)fetchMoviePageDetails:(HRMovie *)movie
++ (HRHTTPRequest *)fetchMoviePageDetails:(HRMovie *)movie
                    completion:(HRMoviePageDetailsCompletionBlock)completion;
 
 // 2. Запрос потоков и сезонов (AJAX)
-+ (void)fetchStreamsForMovieId:(NSString *)movieId
++ (HRHTTPRequest *)fetchStreamsForMovieId:(NSString *)movieId
                   translatorId:(NSInteger)translatorId
                         season:(NSInteger)season
                        episode:(NSInteger)episode
@@ -43,7 +54,7 @@ NSError *error);
                     completion:(HRStreamCompletionBlock)completion;
 
 // 3. Получение полного сезона (для скачивания / M3U)
-+ (void)fetchSeasonEpisodeStreamsForMovieId:(NSString *)movieId
++ (HRSeasonStreamsRequest *)fetchSeasonEpisodeStreamsForMovieId:(NSString *)movieId
                                translatorId:(NSInteger)translatorId
                                      season:(NSInteger)season
                                episodesList:(NSArray *)episodesList

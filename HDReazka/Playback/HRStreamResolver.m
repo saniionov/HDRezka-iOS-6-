@@ -19,11 +19,104 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
                            userInfo:@{NSLocalizedDescriptionKey: message}];
 }
 
+@interface HRStreamResolver ()
+
++ (HRHTTPRequest *)requestStreamsWithParameters:(NSDictionary *)params
+                                   parseSeasons:(BOOL)parseSeasons
+                                     completion:(HRStreamCompletionBlock)completion;
+
+@end
+
+#pragma mark - Запрос сезона
+
+@interface HRSeasonStreamsRequest ()
+
+@property (nonatomic, copy) NSString *movieId;
+@property (nonatomic, assign) NSInteger translatorId;
+@property (nonatomic, assign) NSInteger season;
+@property (nonatomic, copy) NSArray *episodesList;
+@property (nonatomic, copy) NSString *preferredQuality;
+@property (nonatomic, copy) void (^completion)(NSArray *resolvedEpisodes);
+
+@property (nonatomic, assign) NSUInteger nextIndex;
+@property (nonatomic, strong) NSMutableArray *results;
+@property (nonatomic, strong) HRHTTPRequest *currentRequest;
+
+- (void)requestNextEpisode;
+
+@end
+
+@implementation HRSeasonStreamsRequest
+
+- (void)cancel
+{
+    self.completion = nil;
+    // Вместе с ответом освобождается и этот объект: пока идёт запрос, его удерживает только блок
+    HRHTTPRequest *request = self.currentRequest;
+    self.currentRequest = nil;
+    [request cancel];
+}
+
+- (void)requestNextEpisode
+{
+    if (self.nextIndex >= [self.episodesList count]) {
+        [self finish];
+        return;
+    }
+    
+    NSDictionary *epData = [self.episodesList objectAtIndex:self.nextIndex];
+    self.nextIndex++;
+    NSInteger epId = [[epData objectForKey:@"id"] integerValue];
+    NSString *epName = [epData objectForKey:@"name"];
+    
+    NSDictionary *params = @{
+                             @"id": self.movieId,
+                             @"translator_id": @(self.translatorId),
+                             @"season": @(self.season),
+                             @"episode": @(epId),
+                             @"favs": @"",
+                             @"action": @"get_stream"
+                             };
+    
+    self.currentRequest = [HRStreamResolver requestStreamsWithParameters:params parseSeasons:NO completion:^(NSDictionary *streams, NSString *subtitles, NSArray *updatedSeasonsData, NSError *error) {
+        NSString *targetQ = [HRStreamResolver bestQualityKeyFromStreams:streams preferredQuality:self.preferredQuality];
+        NSString *targetURL = targetQ ? [streams objectForKey:targetQ] : nil;
+        
+        if (targetURL) {
+            if (!self.results) self.results = [NSMutableArray array];
+            [self.results addObject:@{
+             @"episode": @(epId),
+             @"title": epName ?: [NSString stringWithFormat:@"Серия %ld", (long)epId],
+             @"url": targetURL
+             }];
+        }
+        [self requestNextEpisode];
+    }];
+}
+
+- (void)finish
+{
+    self.currentRequest = nil;
+    NSArray *sorted = [self.results sortedArrayUsingComparator:^NSComparisonResult(id obj1, id obj2) {
+        NSInteger e1 = [[obj1 objectForKey:@"episode"] integerValue];
+        NSInteger e2 = [[obj2 objectForKey:@"episode"] integerValue];
+        if (e1 < e2) return NSOrderedAscending;
+        if (e1 > e2) return NSOrderedDescending;
+        return NSOrderedSame;
+    }];
+    
+    void (^completion)(NSArray *) = self.completion;
+    self.completion = nil;
+    if (completion) completion(sorted ?: @[]);
+}
+
+@end
+
 @implementation HRStreamResolver
 
 #pragma mark - 1. Полная загрузка и разбор страницы фильма/сериала
 
-+ (void)fetchMoviePageDetails:(HRMovie *)movie
++ (HRHTTPRequest *)fetchMoviePageDetails:(HRMovie *)movie
                    completion:(HRMoviePageDetailsCompletionBlock)completion
 {
     if (!movie || !movie.detailURLString || [movie.detailURLString length] == 0) {
@@ -31,10 +124,10 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
             NSError *err = HRResolverError(HRStreamResolverErrorBadRequest, @"Пустой URL карточки фильма");
             completion(nil, NO, @[], @[], 0, err);
         }
-        return;
+        return nil;
     }
     
-    [[HRHTTPClient sharedClient] GET:movie.detailURLString parameters:nil completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+    return [[HRHTTPClient sharedClient] GET:movie.detailURLString parameters:nil completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
         if (error || !data) {
             if (completion) completion(nil, movie.isSeries, @[], @[], 0, error);
             return;
@@ -58,7 +151,7 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
 
 #pragma mark - 2. Запрос потоков и сезонов (AJAX)
 
-+ (void)fetchStreamsForMovieId:(NSString *)movieId
++ (HRHTTPRequest *)fetchStreamsForMovieId:(NSString *)movieId
                   translatorId:(NSInteger)translatorId
                         season:(NSInteger)season
                        episode:(NSInteger)episode
@@ -68,7 +161,7 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
 {
     if (!movieId || [movieId length] == 0) {
         if (completion) completion(nil, nil, nil, HRResolverError(HRStreamResolverErrorBadRequest, @"Не удалось определить ID фильма."));
-        return;
+        return nil;
     }
     
     NSMutableDictionary *params = [NSMutableDictionary dictionary];
@@ -82,15 +175,15 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
         if (episode > 0) [params setObject:@(episode) forKey:@"episode"];
     }
     
-    [self requestStreamsWithParameters:params parseSeasons:isSeries completion:completion];
+    return [self requestStreamsWithParameters:params parseSeasons:isSeries completion:completion];
 }
 
 // Общий запрос ссылок и разбор ответа. parseSeasons: нужны ли сезоны и серии из этого же ответа
-+ (void)requestStreamsWithParameters:(NSDictionary *)params
++ (HRHTTPRequest *)requestStreamsWithParameters:(NSDictionary *)params
                         parseSeasons:(BOOL)parseSeasons
                           completion:(HRStreamCompletionBlock)completion
 {
-    [[HRHTTPClient sharedClient] POST:@"/ajax/get_cdn_series/" parameters:params completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+    return [[HRHTTPClient sharedClient] POST:@"/ajax/get_cdn_series/" parameters:params completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
         if (error || !data) {
             if (completion) completion(nil, nil, nil, error);
             return;
@@ -144,7 +237,7 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
 
 #pragma mark - 3. Получение полного сезона (для скачивания / M3U)
 
-+ (void)fetchSeasonEpisodeStreamsForMovieId:(NSString *)movieId
++ (HRSeasonStreamsRequest *)fetchSeasonEpisodeStreamsForMovieId:(NSString *)movieId
                                translatorId:(NSInteger)translatorId
                                      season:(NSInteger)season
                                episodesList:(NSArray *)episodesList
@@ -153,62 +246,18 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
 {
     if (!episodesList || [episodesList count] == 0) {
         if (completion) completion(nil);
-        return;
+        return nil;
     }
     
-    NSMutableArray *results = [NSMutableArray array];
-    NSOperationQueue *queue = [[NSOperationQueue alloc] init];
-    queue.maxConcurrentOperationCount = 2;
-    
-    __block NSInteger totalCount = [episodesList count];
-    __block NSInteger processedCount = 0;
-    
-    for (NSDictionary *epData in episodesList) {
-        NSInteger epId = [[epData objectForKey:@"id"] integerValue];
-        NSString *epName = [epData objectForKey:@"name"];
-        
-        [queue addOperationWithBlock:^{
-            NSDictionary *params = @{
-                                     @"id": movieId,
-                                     @"translator_id": @(translatorId),
-                                     @"season": @(season),
-                                     @"episode": @(epId),
-                                     @"favs": @"",
-                                     @"action": @"get_stream"
-                                     };
-            
-            [self requestStreamsWithParameters:params parseSeasons:NO completion:^(NSDictionary *streams, NSString *subtitles, NSArray *updatedSeasonsData, NSError *error) {
-                NSString *targetQ = [self bestQualityKeyFromStreams:streams preferredQuality:preferredQuality];
-                NSString *targetURL = targetQ ? [streams objectForKey:targetQ] : nil;
-                
-                if (targetURL) {
-                    @synchronized (results) {
-                        [results addObject:@{
-                         @"episode": @(epId),
-                         @"title": epName ?: [NSString stringWithFormat:@"Серия %ld", (long)epId],
-                         @"url": targetURL
-                         }];
-                    }
-                }
-                
-                @synchronized (results) {
-                    processedCount++;
-                    if (processedCount == totalCount) {
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            NSArray *sorted = [results sortedArrayUsingComparator:^NSComparisonResult(id obj1, id obj2) {
-                                NSInteger e1 = [[obj1 objectForKey:@"episode"] integerValue];
-                                NSInteger e2 = [[obj2 objectForKey:@"episode"] integerValue];
-                                if (e1 < e2) return NSOrderedAscending;
-                                if (e1 > e2) return NSOrderedDescending;
-                                return NSOrderedSame;
-                            }];
-                            if (completion) completion(sorted);
-                        });
-                    }
-                }
-            }];
-        }];
-    }
+    HRSeasonStreamsRequest *request = [[HRSeasonStreamsRequest alloc] init];
+    request.movieId = movieId;
+    request.translatorId = translatorId;
+    request.season = season;
+    request.episodesList = episodesList;
+    request.preferredQuality = preferredQuality;
+    request.completion = completion;
+    [request requestNextEpisode];
+    return request;
 }
 
 // Серии сезона, на которые не пришли ссылки: «Серия 3, Серия 7». Если получены все, возвращает nil

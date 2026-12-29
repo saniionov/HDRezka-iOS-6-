@@ -1,5 +1,6 @@
 #import "HRMovieDetailViewController.h"
 #import "HRStreamResolver.h"
+#import "HRHTTPRequest.h"
 #import "HRMovie.h"
 #import "HRMovieSelection.h"
 #import "HRImageCache.h"
@@ -43,6 +44,10 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 @property (nonatomic, strong) HRMovieSelection *selection;
 @property (nonatomic, assign) NSUInteger streamRequestGeneration;
 @property (nonatomic, assign) NSUInteger detailRequestGeneration;
+
+// Последние запросы страницы и ссылок. Новый такой же запрос и уход с карточки прекращают прежний
+@property (nonatomic, strong) HRHTTPRequest *detailRequest;
+@property (nonatomic, strong) HRHTTPRequest *streamRequest;
 
 // Серия, которую плеер запросил, но ссылка на неё ещё не пришла
 @property (nonatomic, assign) BOOL hasPendingEpisode;
@@ -112,6 +117,18 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     [self loadMoviePageDetails];
 }
 
+- (void)viewDidDisappear:(BOOL)animated
+{
+    [super viewDidDisappear:animated];
+    
+    // Плеер и другая вкладка тоже скрывают карточку, но она остаётся в стеке и запросы ей нужны
+    if (![self isMovingFromParentViewController] && self.navigationController) return;
+    
+    [self.detailRequest cancel];
+    [self.streamRequest cancel];
+    [self.exportActions cancelSeasonPlaylist];
+}
+
 - (void)willAnimateRotationToInterfaceOrientation:(UIInterfaceOrientation)toInterfaceOrientation duration:(NSTimeInterval)duration
 {
     [super willAnimateRotationToInterfaceOrientation:toInterfaceOrientation duration:duration];
@@ -127,6 +144,8 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 - (void)refreshCardTapped:(id)sender
 {
     self.streamRequestGeneration++;
+    [self.streamRequest cancel];
+    [self.exportActions cancelSeasonPlaylist];
     [self.selection restorePreviousSelection];
     [self.selection clearStreams];
     [self updatePadPlayButtonTitle];
@@ -220,7 +239,8 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     self.detailRequestGeneration++;
     NSUInteger detailGeneration = self.detailRequestGeneration;
     
-    [HRStreamResolver fetchMoviePageDetails:self.movie
+    [self.detailRequest cancel];
+    self.detailRequest = [HRStreamResolver fetchMoviePageDetails:self.movie
                                  completion:^(NSString *descriptionText,
                                               BOOL isSeries,
                                               NSArray *translators,
@@ -260,7 +280,8 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     self.streamRequestGeneration++;
     NSUInteger requestGeneration = self.streamRequestGeneration;
     
-    [HRStreamResolver fetchStreamsForMovieId:self.movie.movieId
+    [self.streamRequest cancel];
+    self.streamRequest = [HRStreamResolver fetchStreamsForMovieId:self.movie.movieId
                                 translatorId:self.selection.translatorId
                                       season:self.selection.season
                                      episode:self.selection.episode
@@ -693,6 +714,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         // Ответ для прошлого, уже закрытого плеера больше не нужен
         self.hasPendingEpisode = NO;
         self.streamRequestGeneration++;
+        [self.streamRequest cancel];
     }
     
     [self saveCurrentHistory];
@@ -791,7 +813,8 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     [player showLoadingIndicator];
     
     __weak typeof(self) weakSelf = self;
-    [HRStreamResolver fetchStreamsForMovieId:self.movie.movieId
+    [self.streamRequest cancel];
+    self.streamRequest = [HRStreamResolver fetchStreamsForMovieId:self.movie.movieId
                                 translatorId:self.selection.translatorId
                                       season:season
                                      episode:episode

@@ -10,6 +10,7 @@
 @property (nonatomic, strong) HRMovie *movie;
 @property (nonatomic, strong) HRMovieSelection *selection;
 @property (nonatomic, strong) HRM3UExporter *m3uExporter;
+@property (nonatomic, strong) HRSeasonStreamsRequest *playlistRequest;
 
 // Меню плейлиста, которое откроется после закрытия сообщения о пропущенных сериях
 @property (nonatomic, copy) void (^playlistMenuAfterAlert)(void);
@@ -72,20 +73,30 @@
                                       }];
 }
 
+- (void)cancelSeasonPlaylist
+{
+    if (!self.playlistRequest) return;
+    [self.playlistRequest cancel];
+    self.playlistRequest = nil;
+    [self.delegate exportActions:self setLoading:NO];
+}
+
 - (void)shareEntireSeasonM3U
 {
+    [self cancelSeasonPlaylist];
     [self.delegate exportActions:self setLoading:YES];
     NSArray *episodesList = [self.selection episodesForSelectedSeason];
     // Пока идёт запрос, в карточке могут выбрать другой сезон
     NSInteger season = self.selection.season;
     
     __weak typeof(self) weakSelf = self;
-    [HRStreamResolver fetchSeasonEpisodeStreamsForMovieId:self.movie.movieId
+    self.playlistRequest = [HRStreamResolver fetchSeasonEpisodeStreamsForMovieId:self.movie.movieId
                                              translatorId:self.selection.translatorId
                                                    season:season
                                              episodesList:episodesList
                                          preferredQuality:self.selection.quality
                                                completion:^(NSArray *resolvedEpisodes) {
+                                                   weakSelf.playlistRequest = nil;
                                                    [weakSelf.delegate exportActions:weakSelf setLoading:NO];
                                                    if (![resolvedEpisodes count]) {
                                                        [weakSelf showSimpleAlertTitle:@"Ошибка" message:@"Не удалось получить ссылки на серии сезона."];

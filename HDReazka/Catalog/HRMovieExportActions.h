@@ -27,4 +27,7 @@
 - (void)shareCurrentVideoM3U;
 - (void)shareEntireSeasonM3U;
 
+// Прекращает подготовку плейлиста сезона. На «Скачать сезон» не действует
+- (void)cancelSeasonPlaylist;
+
 @end
