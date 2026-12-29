@@ -44,6 +44,10 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
 static NSString * const kSubtitlesEnabledKey = @"HR_SUBTITLES_ENABLED";
 static const NSTimeInterval kSubtitleInterval = 0.2;
 
+// Масштаб видео: 1 — картинка целиком
+static const CGFloat kMaxVideoZoom = 3.0f;
+static const CGFloat kZoomSnapDistance = 0.04f; // рядом с масштабом «без полос» прилипаем к нему
+
 // Белый текст с чёрной обводкой: читается на любом фоне
 @interface HROutlinedLabel : UILabel
 @end
@@ -124,6 +128,12 @@ static const NSTimeInterval kSubtitleInterval = 0.2;
 @property (nonatomic, assign) NSInteger startAttempts;
 @property (nonatomic, assign) NSTimeInterval lastStartAttemptTime;
 
+// Масштаб двумя пальцами. Увеличивается videoZoomView, внутри которого лежит плеер
+@property (nonatomic, strong) UIView *videoZoomView;
+@property (nonatomic, strong) UILabel *zoomLabel;
+@property (nonatomic, assign) CGFloat videoZoom;
+@property (nonatomic, assign) CGFloat pinchInitialZoom;
+
 // Субтитры. Файл загружается, только когда они включены
 @property (nonatomic, strong) UIButton *btnSubtitles;
 @property (nonatomic, strong) UILabel *subtitleLabel;
@@ -157,6 +167,7 @@ static const NSTimeInterval kSubtitleInterval = 0.2;
         _moviePlayer.scalingMode = MPMovieScalingModeAspectFit;
         _lastRenderedPlaybackState = MPMoviePlaybackStateStopped;
         _wasPlayingBeforeDisappear = YES;
+        _videoZoom = 1.0f;
         _subtitlesEnabled = [[NSUserDefaults standardUserDefaults] boolForKey:kSubtitlesEnabledKey];
     }
     return self;
@@ -226,9 +237,13 @@ static const NSTimeInterval kSubtitleInterval = 0.2;
     self.cachedPlayImage = [self drawPlayIcon];
     self.cachedPauseImage = [self drawPauseIcon];
     
-    self.moviePlayer.view.frame = self.view.bounds;
+    // Размер и масштаб задаёт layoutVideo
+    self.videoZoomView = [[UIView alloc] initWithFrame:self.view.bounds];
+    [self.view addSubview:self.videoZoomView];
+    
+    self.moviePlayer.view.frame = self.videoZoomView.bounds;
     self.moviePlayer.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.view addSubview:self.moviePlayer.view];
+    [self.videoZoomView addSubview:self.moviePlayer.view];
     
     self.overlayContainer = [[UIView alloc] initWithFrame:self.view.bounds];
     self.overlayContainer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -245,7 +260,11 @@ static const NSTimeInterval kSubtitleInterval = 0.2;
     
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePanGesture:)];
     pan.delegate = self;
+    pan.maximumNumberOfTouches = 1; // два пальца меняют масштаб
     [self.gestureCatcherView addGestureRecognizer:pan];
+    
+    UIPinchGestureRecognizer *pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(handlePinchGesture:)];
+    [self.gestureCatcherView addGestureRecognizer:pinch];
     
     self.loadingContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 180, 100)];
     self.loadingContainer.center = CGPointMake(self.overlayContainer.bounds.size.width / 2.0f, self.overlayContainer.bounds.size.height / 2.0f);
@@ -287,6 +306,16 @@ static const NSTimeInterval kSubtitleInterval = 0.2;
     self.lblScrubbingTime.font = [UIFont boldSystemFontOfSize:22.0f];
     self.lblScrubbingTime.textAlignment = NSTextAlignmentLeft;
     [self.scrubbingIndicatorView addSubview:self.lblScrubbingTime];
+    
+    self.zoomLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 130, 50)];
+    self.zoomLabel.backgroundColor = [UIColor colorWithWhite:0.0f alpha:0.75f];
+    self.zoomLabel.layer.cornerRadius = 12.0f;
+    self.zoomLabel.layer.masksToBounds = YES;
+    self.zoomLabel.textColor = [UIColor whiteColor];
+    self.zoomLabel.font = [UIFont boldSystemFontOfSize:18.0f];
+    self.zoomLabel.textAlignment = NSTextAlignmentCenter;
+    self.zoomLabel.alpha = 0.0f;
+    [self.overlayContainer addSubview:self.zoomLabel];
     
     // Под кнопками и шкалами
     self.subtitleLabel = [[HROutlinedLabel alloc] init];
@@ -419,6 +448,64 @@ static const NSTimeInterval kSubtitleInterval = 0.2;
 {
     self.loadingContainer.alpha = 0.0f;
     [self.loadingSpinner stopAnimating];
+}
+
+#pragma mark - Масштаб видео
+
+- (void)handlePinchGesture:(UIPinchGestureRecognizer *)pinch
+{
+    if (pinch.state == UIGestureRecognizerStateBegan) {
+        [self.autoHideHUDTimer invalidate];
+        if (self.moviePlayer.scalingMode == MPMovieScalingModeAspectFill) {
+            // Видео уже увеличено кнопкой: продолжаем с того же размера
+            self.moviePlayer.scalingMode = MPMovieScalingModeAspectFit;
+            [self changeVideoZoomTo:[self zoomWithoutBars]];
+        }
+        self.pinchInitialZoom = self.videoZoom;
+        [UIView animateWithDuration:0.15 animations:^{
+            self.zoomLabel.alpha = 1.0f;
+        }];
+    }
+    
+    if (pinch.state == UIGestureRecognizerStateBegan || pinch.state == UIGestureRecognizerStateChanged) {
+        CGFloat zoom = self.pinchInitialZoom * pinch.scale;
+        CGFloat noBars = [self zoomWithoutBars];
+        BOOL snaps = (noBars > 1.0f + kZoomSnapDistance && fabsf(zoom - noBars) < kZoomSnapDistance);
+        [self changeVideoZoomTo:snaps ? noBars : zoom];
+        self.zoomLabel.text = snaps ? @"Без полос" : [NSString stringWithFormat:@"%ld%%", (long)lroundf(self.videoZoom * 100.0f)];
+    } else if (pinch.state == UIGestureRecognizerStateEnded || pinch.state == UIGestureRecognizerStateCancelled) {
+        [UIView animateWithDuration:0.25 delay:0.4 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+            self.zoomLabel.alpha = 0.0f;
+        } completion:nil];
+        if (self.isHUDVisible) [self scheduleControlsHiding];
+    }
+}
+
+- (void)changeVideoZoomTo:(CGFloat)zoom
+{
+    self.videoZoom = MAX(1.0f, MIN(zoom, kMaxVideoZoom));
+    [self layoutVideo];
+}
+
+// Во сколько раз увеличить картинку, чтобы чёрные полосы ушли за края экрана. 1, если размер видео ещё неизвестен
+- (CGFloat)zoomWithoutBars
+{
+    CGSize video = self.moviePlayer.naturalSize;
+    CGSize screen = self.view.bounds.size;
+    if (video.width <= 0.0f || video.height <= 0.0f || screen.width <= 0.0f || screen.height <= 0.0f) return 1.0f;
+    
+    CGFloat scaleX = screen.width / video.width;
+    CGFloat scaleY = screen.height / video.height;
+    return MIN(MAX(scaleX, scaleY) / MIN(scaleX, scaleY), kMaxVideoZoom);
+}
+
+- (void)layoutVideo
+{
+    // У увеличенного элемента frame задавать нельзя, только bounds и center
+    CGSize screen = self.view.bounds.size;
+    self.videoZoomView.bounds = CGRectMake(0.0f, 0.0f, screen.width, screen.height);
+    self.videoZoomView.center = CGPointMake(screen.width / 2.0f, screen.height / 2.0f);
+    self.videoZoomView.transform = CGAffineTransformMakeScale(self.videoZoom, self.videoZoom);
 }
 
 #pragma mark - Субтитры
@@ -717,6 +804,8 @@ static const NSTimeInterval kSubtitleInterval = 0.2;
     BOOL isSmallScreen = (!isLandscape && screenH <= 480.0f); // Экран iPhone 4S
     
     self.scrubbingIndicatorView.center = CGPointMake(screenW / 2.0f, screenH / 2.0f - 40.0f);
+    self.zoomLabel.center = self.scrubbingIndicatorView.center;
+    [self layoutVideo];
     
     self.topHUDBar.frame = CGRectMake(0, 0, screenW, 50.0f);
     self.btnBack.frame = CGRectMake(6, 5, 80, 40);
@@ -1343,7 +1432,12 @@ static const NSTimeInterval kSubtitleInterval = 0.2;
 
 - (void)onToggleFullscreenTapped
 {
-    if (self.moviePlayer.scalingMode == MPMovieScalingModeAspectFit) {
+    if (self.videoZoom > 1.0f) {
+        // Из увеличенного вида кнопка возвращает картинку целиком
+        [UIView animateWithDuration:0.25 animations:^{
+            [self changeVideoZoomTo:1.0f];
+        }];
+    } else if (self.moviePlayer.scalingMode == MPMovieScalingModeAspectFit) {
         self.moviePlayer.scalingMode = MPMovieScalingModeAspectFill;
     } else {
         self.moviePlayer.scalingMode = MPMovieScalingModeAspectFit;
