@@ -134,4 +134,42 @@
     STAssertEqualObjects([HRCatalogParser extractBetween:@"[" and:@"]" from:nil], @"", nil);
 }
 
+#pragma mark - Следующие страницы
+
+- (void)testNextPageInCategory
+{
+    NSString *html = @"<a href=\"https://example.com/other/page/9/\">9</a>"
+    "<div class=\"b-navigation\"><span>1</span><a href=\"https://example.com/films/page/2/\">2</a>"
+    "<a href=\"https://example.com/films/page/30/\">30</a>"
+    "<a href=\"https://example.com/films/page/2/\"><span class=\"b-navigation__next i-sprt\">&nbsp;</span></a></div>"
+    "<a href=\"https://example.com/films/page/8/\">8</a>";
+    STAssertTrue([HRCatalogParser catalogHTML:html hasPage:2], nil);
+    STAssertFalse([HRCatalogParser catalogHTML:html hasPage:3], @"Номер 30 принят за 3");
+    STAssertFalse([HRCatalogParser catalogHTML:html hasPage:9], @"Ссылка до списка страниц");
+    STAssertFalse([HRCatalogParser catalogHTML:html hasPage:8], @"Ссылка после списка страниц");
+}
+
+- (void)testNextPageInSearch
+{
+    NSString *html = @"<div class=\"b-navigation\"><a href=\"/search/?do=search&amp;subaction=search&amp;q=film&amp;page=1\">1</a>"
+    "<span>2</span><a href=\"/search/?do=search&amp;subaction=search&amp;q=film&amp;page=3\">3</a></div>";
+    STAssertTrue([HRCatalogParser catalogHTML:html hasPage:3], nil);
+    STAssertFalse([HRCatalogParser catalogHTML:html hasPage:4], nil);
+}
+
+- (void)testNoNavigation
+{
+    STAssertFalse([HRCatalogParser catalogHTML:[self filmCard] hasPage:2], nil);
+    STAssertFalse([HRCatalogParser catalogHTML:@"" hasPage:2], nil);
+    STAssertFalse([HRCatalogParser catalogHTML:nil hasPage:2], nil);
+}
+
+- (void)testPagePaths
+{
+    STAssertEqualObjects([HRCatalogParser pathForPage:1 ofPath:@"/films/"], @"/films/", nil);
+    STAssertEqualObjects([HRCatalogParser pathForPage:2 ofPath:@"/"], @"/page/2/", nil);
+    STAssertEqualObjects([HRCatalogParser pathForPage:3 ofPath:@"/films/"], @"/films/page/3/", nil);
+    STAssertEqualObjects([HRCatalogParser pathForPage:2 ofPath:@"/search/?do=search&q=a%20b"], @"/search/?do=search&q=a%20b&page=2", nil);
+}
+
 @end

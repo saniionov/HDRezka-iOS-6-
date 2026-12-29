@@ -16,6 +16,9 @@ typedef enum {
     HRCatalogCategorySeries = 2
 } HRCatalogCategory;
 
+// Следующая страница запрашивается, когда до конца списка осталось столько строк
+static const NSInteger kRowsBeforeNextPage = 8;
+
 @interface HRCatalogViewController ()
 @property (nonatomic, assign) BOOL isSearching;
 @property (nonatomic, assign) HRDownloadIndicatorState lastKnownDownloadState;
@@ -34,6 +37,13 @@ typedef enum {
 @property (nonatomic, assign) NSUInteger loadGeneration;
 // Идущая загрузка списка. Вход в аккаунт сюда не попадает: его не отменяем
 @property (nonatomic, strong) HRHTTPRequest *catalogRequest;
+
+// Следующая страница открытого списка (loadedPath). 0, если страниц больше нет
+@property (nonatomic, assign) NSInteger nextPage;
+@property (nonatomic, assign) BOOL nextPageFailed; // после ошибки ждём нажатия, а не повторяем сами
+@property (nonatomic, strong) HRHTTPRequest *nextPageRequest;
+@property (nonatomic, strong) UIButton *nextPageFooter;
+@property (nonatomic, strong) UIActivityIndicatorView *nextPageIndicator;
 
 - (UIButton *)createCategoryButtonWithTitle:(NSString *)title cornerRadius:(CGFloat)cornerRadius tag:(NSInteger)tag;
 - (void)layoutGlossLayerForButton:(UIButton *)btn;
@@ -224,6 +234,15 @@ typedef enum {
     [self forceRefreshDownloadButtonColor];
 }
 
+- (void)viewDidAppear:(BOOL)animated
+{
+    [super viewDidAppear:animated];
+    
+    // Открытие карточки прервало загрузку страницы, а список мог остаться прокрученным до конца
+    NSIndexPath *lastVisible = [[self.tableView indexPathsForVisibleRows] lastObject];
+    if (lastVisible) [self loadNextPageIfNeededForRow:lastVisible.row];
+}
+
 - (void)viewWillLayoutSubviews
 {
     [super viewWillLayoutSubviews];
@@ -410,6 +429,7 @@ typedef enum {
             // Каталог загрузится заново после входа, поэтому вход не должен ждать прежнюю загрузку
             [self.catalogRequest cancel];
             self.catalogRequest = nil;
+            [self cancelNextPage];
             NSUInteger generation = self.loadGeneration;
             [client loginWithUsername:login
                              password:password
@@ -477,9 +497,10 @@ typedef enum {
     
     // Прежний список больше не нужен: освобождаем сетевую очередь, не дожидаясь ответа
     [self.catalogRequest cancel];
+    [self cancelNextPage];
     self.catalogRequest = [[HRHTTPClient sharedClient] GET:path htmlParser:^id(NSString *html) {
-        return [HRCatalogParser parseCatalogHTML:html];
-    } completion:^(NSArray *parsedMovies, NSData *data, NSHTTPURLResponse *response, NSError *error) {
+        return [HRCatalogViewController resultFromHTML:html nextPage:2];
+    } completion:^(NSDictionary *result, NSData *data, NSHTTPURLResponse *response, NSError *error) {
         // Уже выбрана другая категория или начат другой поиск
         if (generation != self.loadGeneration) return;
         self.catalogRequest = nil;
@@ -495,6 +516,7 @@ typedef enum {
             return;
         }
         
+        NSArray *parsedMovies = [result objectForKey:@"movies"];
         if ([parsedMovies count] == 0 && !query) {
             [self showLoadFailure:@"На странице нет фильмов. Возможно, зеркало не работает или требует войти в аккаунт. Проверьте адрес и вход в настройках." forPath:path];
             return;
@@ -503,12 +525,134 @@ typedef enum {
         [self.movies removeAllObjects];
         [self.movies addObjectsFromArray:parsedMovies];
         self.loadedPath = path;
+        self.nextPage = [parsedMovies count] > 0 ? [[result objectForKey:@"nextPage"] integerValue] : 0;
+        self.nextPageFailed = NO;
         [self.tableView reloadData];
+        [self updateNextPageFooter];
         
         if ([parsedMovies count] == 0) {
             [self showMessage:[NSString stringWithFormat:@"По запросу «%@» ничего не найдено.", query]];
         }
     }];
+}
+
+#pragma mark - Следующие страницы
+
+// Вызывается в фоне. nextPage в результате равен 0, если сайт не показывает такую страницу
++ (NSDictionary *)resultFromHTML:(NSString *)html nextPage:(NSInteger)nextPage
+{
+    BOOL hasNextPage = [HRCatalogParser catalogHTML:html hasPage:nextPage];
+    return @{
+             @"movies": [HRCatalogParser parseCatalogHTML:html],
+             @"nextPage": @(hasNextPage ? nextPage : 0)
+             };
+}
+
+- (void)loadNextPageIfNeededForRow:(NSInteger)row
+{
+    if (self.nextPageFailed || row + kRowsBeforeNextPage < (NSInteger)[self.movies count]) return;
+    [self loadNextPage];
+}
+
+- (void)loadNextPage
+{
+    // Пока загружается новый список, прежний не продолжаем
+    if (self.nextPage <= 0 || self.nextPageRequest || self.catalogRequest || !self.loadedPath) return;
+    
+    NSInteger page = self.nextPage;
+    NSString *path = [HRCatalogParser pathForPage:page ofPath:self.loadedPath];
+    self.nextPageFailed = NO;
+    
+    self.nextPageRequest = [[HRHTTPClient sharedClient] GET:path htmlParser:^id(NSString *html) {
+        return [HRCatalogViewController resultFromHTML:html nextPage:page + 1];
+    } completion:^(NSDictionary *result, NSData *data, NSHTTPURLResponse *response, NSError *error) {
+        self.nextPageRequest = nil;
+        
+        NSArray *parsedMovies = [result objectForKey:@"movies"];
+        if (error || [parsedMovies count] == 0) {
+            NSLog(@"[HRCatalog] Страница %ld не загрузилась: код %ld, %@", (long)page, (long)[response statusCode], [error localizedDescription]);
+            self.nextPageFailed = YES;
+            [self updateNextPageFooter];
+            return;
+        }
+        
+        // До вставки строк: она сама может запросить следующую страницу
+        self.nextPage = [[result objectForKey:@"nextPage"] integerValue];
+        NSInteger added = [self appendMovies:parsedMovies];
+        // Ничего нового: сайт повторяет прежнюю страницу, дальше идти незачем
+        if (added == 0) self.nextPage = 0;
+        NSLog(@"[HRCatalog] Страница %ld: новых %ld, следующая %ld", (long)page, (long)added, (long)self.nextPage);
+        [self updateNextPageFooter];
+    }];
+    [self updateNextPageFooter];
+}
+
+// Пока листают, на сайте появляются новые фильмы и список сдвигается, поэтому повторы пропускаем
+- (NSInteger)appendMovies:(NSArray *)newMovies
+{
+    NSMutableSet *knownLinks = [NSMutableSet set];
+    for (HRMovie *movie in self.movies) {
+        if (movie.detailURLString) [knownLinks addObject:movie.detailURLString];
+    }
+    
+    NSMutableArray *indexPaths = [NSMutableArray array];
+    for (HRMovie *movie in newMovies) {
+        if (!movie.detailURLString || [knownLinks containsObject:movie.detailURLString]) continue;
+        [knownLinks addObject:movie.detailURLString];
+        [indexPaths addObject:[NSIndexPath indexPathForRow:[self.movies count] inSection:0]];
+        [self.movies addObject:movie];
+    }
+    
+    // Без reloadData: он заново загрузил бы видимые постеры, и они мигнули бы
+    if ([indexPaths count] > 0) {
+        [self.tableView insertRowsAtIndexPaths:indexPaths withRowAnimation:UITableViewRowAnimationNone];
+    }
+    return [indexPaths count];
+}
+
+- (void)cancelNextPage
+{
+    [self.nextPageRequest cancel];
+    self.nextPageRequest = nil;
+    [self updateNextPageFooter];
+}
+
+// Строка под списком: индикатор загрузки или предложение повторить
+- (void)updateNextPageFooter
+{
+    if (self.nextPage <= 0) {
+        self.tableView.tableFooterView = nil;
+        return;
+    }
+    
+    if (!self.nextPageFooter) {
+        self.nextPageFooter = [UIButton buttonWithType:UIButtonTypeCustom];
+        self.nextPageFooter.frame = CGRectMake(0.0f, 0.0f, self.tableView.bounds.size.width, 60.0f);
+        self.nextPageFooter.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        self.nextPageFooter.titleLabel.font = [UIFont systemFontOfSize:15.0f];
+        [self.nextPageFooter setTitleColor:[UIColor colorWithWhite:0.75f alpha:1.0f] forState:UIControlStateNormal];
+        [self.nextPageFooter addTarget:self action:@selector(loadNextPage) forControlEvents:UIControlEventTouchUpInside];
+        
+        self.nextPageIndicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
+        self.nextPageIndicator.center = CGPointMake(self.nextPageFooter.bounds.size.width / 2.0f, 30.0f);
+        self.nextPageIndicator.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+        [self.nextPageFooter addSubview:self.nextPageIndicator];
+    }
+    
+    if (self.nextPageRequest) {
+        [self.nextPageIndicator startAnimating];
+    } else {
+        [self.nextPageIndicator stopAnimating];
+    }
+    NSString *title = self.nextPageFailed && !self.nextPageRequest ? @"Не удалось загрузить. Нажмите, чтобы повторить" : nil;
+    [self.nextPageFooter setTitle:title forState:UIControlStateNormal];
+    
+    if (self.tableView.tableFooterView != self.nextPageFooter) {
+        CGRect frame = self.nextPageFooter.frame;
+        frame.size.width = self.tableView.bounds.size.width;
+        self.nextPageFooter.frame = frame;
+        self.tableView.tableFooterView = self.nextPageFooter;
+    }
 }
 
 - (void)showMessage:(NSString *)message
@@ -532,7 +676,9 @@ typedef enum {
     
     [self.movies removeAllObjects];
     self.loadedPath = nil;
+    self.nextPage = 0;
     [self.tableView reloadData];
+    [self updateNextPageFooter];
     [self showMessage:[NSString stringWithFormat:@"%@\n\nНажмите «Обновить», чтобы попробовать снова.", message]];
 }
 
@@ -611,6 +757,11 @@ typedef enum {
 
 #pragma mark - UITableViewDelegate
 
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath
+{
+    [self loadNextPageIfNeededForRow:indexPath.row];
+}
+
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
@@ -626,6 +777,9 @@ typedef enum {
     movieToPass.info = selectedMovie.info;
     movieToPass.isSeries = selectedMovie.isSeries;
     movieToPass.rating = selectedMovie.rating;
+    
+    // Сетевая очередь одна: карточка не должна ждать следующую страницу списка
+    [self cancelNextPage];
     
     HRMovieDetailViewController *detailVC = [[HRMovieDetailViewController alloc] initWithMovie:movieToPass];
     [self.navigationController pushViewController:detailVC animated:YES];

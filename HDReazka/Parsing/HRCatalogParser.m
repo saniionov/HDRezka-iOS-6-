@@ -100,6 +100,31 @@
     return results;
 }
 
++ (BOOL)catalogHTML:(NSString *)html hasPage:(NSInteger)page
+{
+    NSRange start = [html rangeOfString:@"class=\"b-navigation"];
+    if ([html length] == 0 || start.location == NSNotFound) return NO;
+    
+    NSRange searchRange = NSMakeRange(start.location, [html length] - start.location);
+    NSRange end = [html rangeOfString:@"</div>" options:0 range:searchRange];
+    if (end.location != NSNotFound) searchRange.length = end.location - start.location;
+    
+    // В категориях номер стоит в пути (/page/2/), в поиске в параметре (page=2)
+    NSString *pattern = [NSString stringWithFormat:@"href=[\"'][^\"']*\\bpage[/=]%ld(?!\\d)", (long)page];
+    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:NULL];
+    return [regex firstMatchInString:html options:0 range:searchRange] != nil;
+}
+
++ (NSString *)pathForPage:(NSInteger)page ofPath:(NSString *)path
+{
+    if (page <= 1) return path;
+    if ([path rangeOfString:@"?"].location != NSNotFound) {
+        return [path stringByAppendingFormat:@"&page=%ld", (long)page];
+    }
+    NSString *slash = [path hasSuffix:@"/"] ? @"" : @"/";
+    return [path stringByAppendingFormat:@"%@page/%ld/", slash, (long)page];
+}
+
 + (NSString *)cleanHtmlEntities:(NSString *)text
 {
     if (!text || [text length] == 0) return @"";
