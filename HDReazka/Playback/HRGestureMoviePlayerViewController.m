@@ -3,7 +3,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 // Как часто сообщать место просмотра
-static const NSTimeInterval kPositionReportInterval = 10.0;
+static const NSTimeInterval kPositionReportInterval = 30.0;
 // Плеер переходит к ближайшему опорному кадру, поэтому точного совпадения не ждём
 static const NSTimeInterval kStartPositionTolerance = 15.0;
 static const NSTimeInterval kStartPositionRetryInterval = 4.0;

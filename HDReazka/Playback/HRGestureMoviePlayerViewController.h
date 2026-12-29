@@ -21,7 +21,7 @@ typedef void (^HRPlaybackPositionHandler)(NSTimeInterval position, NSTimeInterva
 
 // С какой секунды начать, 0 — с начала. Задавать до показа плеера
 @property (nonatomic, assign) NSTimeInterval startPosition;
-// Вызывается примерно раз в 10 секунд, при закрытии плеера, сворачивании приложения и смене видео
+// Вызывается примерно раз в 30 секунд, при закрытии плеера, сворачивании приложения и смене видео
 @property (nonatomic, copy) HRPlaybackPositionHandler positionHandler;
 
 // Инициализация
