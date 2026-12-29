@@ -10,9 +10,35 @@ static const NSTimeInterval kStartPositionRetryInterval = 4.0;
 static const NSInteger kStartPositionMaxAttempts = 3;
 
 // Шкалы яркости и громкости по краям экрана
-static const CGFloat kScaleWidth = 44.0f;
-static const CGFloat kScaleExtraHeight = 62.0f; // число сверху, значок снизу и отступы
 static const NSInteger kScaleIconTag = 1;
+
+typedef struct {
+    CGFloat width;
+    CGFloat margin;       // отступ от края экрана
+    CGFloat labelHeight;  // число сверху
+    CGFloat fontSize;
+    CGFloat iconSize;     // значок снизу
+    CGFloat trackHeight;
+    CGFloat thumbSize;
+    CGFloat maxSwipe;     // самый длинный свайп от 0 до 100%
+    CGFloat extraHeight;  // всё, кроме ползунка: число, значок и отступы
+} HRScaleMetrics;
+
+static HRScaleMetrics HRCurrentScaleMetrics(void)
+{
+    BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
+    HRScaleMetrics metrics;
+    metrics.width       = isPad ? 68.0f : 44.0f;
+    metrics.margin      = isPad ? 18.0f : 8.0f;
+    metrics.labelHeight = isPad ? 24.0f : 16.0f;
+    metrics.fontSize    = isPad ? 20.0f : 12.0f;
+    metrics.iconSize    = isPad ? 38.0f : 24.0f;
+    metrics.trackHeight = isPad ? 8.0f : 4.0f;
+    metrics.thumbSize   = isPad ? 30.0f : 16.0f;
+    metrics.maxSwipe    = isPad ? 320.0f : 255.0f;
+    metrics.extraHeight = metrics.labelHeight + metrics.iconSize + 22.0f;
+    return metrics;
+}
 
 @interface HRGestureMoviePlayerViewController () <UIGestureRecognizerDelegate>
 
@@ -524,8 +550,8 @@ static const NSInteger kScaleIconTag = 1;
     CGFloat sliderW = (rightEdge - 56.0f - 6.0f) - sliderX;
     self.timelineSlider.frame = CGRectMake(sliderX, 13, sliderW, 24);
     
-    CGFloat scaleMargin = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) ? 16.0f : 8.0f;
-    CGFloat scaleSpace = scaleMargin + kScaleWidth + 8.0f; // место, которое шкала занимает у края
+    HRScaleMetrics metrics = HRCurrentScaleMetrics();
+    CGFloat scaleSpace = metrics.margin + metrics.width + 8.0f; // место, которое шкала занимает у края
     
     // В горизонтальной ориентации панель стоит между шкалами, в вертикальной под ними
     CGFloat maxCardW = 440.0f;
@@ -548,15 +574,15 @@ static const NSInteger kScaleIconTag = 1;
     // Свайп такой же длины, как шкала, поэтому ползунок идёт вровень с пальцем
     CGFloat scaleTop = 50.0f + 8.0f;
     CGFloat scaleBottom = (padX >= scaleSpace) ? screenH - 8.0f : startY - 8.0f;
-    CGFloat thumbW = self.brightnessSlider.currentThumbImage.size.width;
-    CGFloat scaleH = MIN(screenH * 0.45f, 300.0f) + thumbW + kScaleExtraHeight;
+    CGFloat fixedH = metrics.thumbSize + metrics.extraHeight;
+    CGFloat scaleH = MIN(screenH * 0.45f, metrics.maxSwipe) + fixedH;
     scaleH = floorf(MIN(scaleH, scaleBottom - scaleTop));
-    self.levelSwipeLength = scaleH - kScaleExtraHeight - thumbW;
+    self.levelSwipeLength = scaleH - fixedH;
     
     CGFloat scaleY = floorf((screenH - scaleH) / 2.0f);
     scaleY = MAX(scaleTop, MIN(scaleY, scaleBottom - scaleH));
-    self.brightnessScale.frame = CGRectMake(scaleMargin, scaleY, kScaleWidth, scaleH);
-    self.volumeScale.frame = CGRectMake(screenW - scaleMargin - kScaleWidth, scaleY, kScaleWidth, scaleH);
+    self.brightnessScale.frame = CGRectMake(metrics.margin, scaleY, metrics.width, scaleH);
+    self.volumeScale.frame = CGRectMake(screenW - metrics.margin - metrics.width, scaleY, metrics.width, scaleH);
     [self layoutScale:self.brightnessScale slider:self.brightnessSlider label:self.brightnessValueLabel];
     [self layoutScale:self.volumeScale slider:self.volumeSlider label:self.volumeValueLabel];
     
@@ -757,10 +783,18 @@ static const NSInteger kScaleIconTag = 1;
     return img;
 }
 
-- (UIImage *)drawSunIcon
+// Значки шкал описаны в сетке 24x24 и рисуются сразу в нужном размере, чтобы не размываться
+- (CGContextRef)beginScaleIconWithSize:(CGFloat)size
 {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0.0);
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGContextScaleCTM(ctx, size / 24.0f, size / 24.0f);
+    return ctx;
+}
+
+- (UIImage *)drawSunIconWithSize:(CGFloat)size
+{
+    CGContextRef ctx = [self beginScaleIconWithSize:size];
     CGContextSetStrokeColorWithColor(ctx, [UIColor whiteColor].CGColor);
     CGContextSetLineWidth(ctx, 1.8);
     
@@ -782,10 +816,9 @@ static const NSInteger kScaleIconTag = 1;
     return img;
 }
 
-- (UIImage *)drawSpeakerIcon
+- (UIImage *)drawSpeakerIconWithSize:(CGFloat)size
 {
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(24, 24), NO, 0.0);
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGContextRef ctx = [self beginScaleIconWithSize:size];
     CGContextSetFillColorWithColor(ctx, [UIColor whiteColor].CGColor);
     CGContextSetStrokeColorWithColor(ctx, [UIColor whiteColor].CGColor);
     CGContextSetLineWidth(ctx, 1.8);
@@ -810,22 +843,23 @@ static const NSInteger kScaleIconTag = 1;
     return img;
 }
 
-- (UIImage *)customTrackImageWithColor:(UIColor *)color
+- (UIImage *)customTrackImageWithColor:(UIColor *)color height:(CGFloat)height
 {
-    CGRect rect = CGRectMake(0, 0, 10, 4);
+    CGFloat cap = height / 2.0f + 1.0f;
+    CGRect rect = CGRectMake(0, 0, cap * 2.0f + 4.0f, height);
     UIGraphicsBeginImageContextWithOptions(rect.size, NO, 0.0);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     CGContextSetFillColorWithColor(ctx, color.CGColor);
-    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:2.0];
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:height / 2.0f];
     [path fill];
-    UIImage *img = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(0, 3, 0, 3)];
+    UIImage *img = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(0, cap, 0, cap)];
     UIGraphicsEndImageContext();
     return img;
 }
 
-- (UIImage *)customThumbImage
+- (UIImage *)customThumbImageWithSize:(CGFloat)size
 {
-    CGRect rect = CGRectMake(0, 0, 16, 16);
+    CGRect rect = CGRectMake(0, 0, size, size);
     UIGraphicsBeginImageContextWithOptions(rect.size, NO, 0.0);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     
@@ -883,9 +917,9 @@ static const NSInteger kScaleIconTag = 1;
     [self.topHUDBar addSubview:self.lblRemainingTime];
     
     self.timelineSlider = [[UISlider alloc] init];
-    [self.timelineSlider setMinimumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.90 green:0.10 blue:0.14 alpha:1.0]] forState:UIControlStateNormal];
-    [self.timelineSlider setMaximumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.16 green:0.18 blue:0.22 alpha:1.0]] forState:UIControlStateNormal];
-    [self.timelineSlider setThumbImage:[self customThumbImage] forState:UIControlStateNormal];
+    [self.timelineSlider setMinimumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.90 green:0.10 blue:0.14 alpha:1.0] height:4.0f] forState:UIControlStateNormal];
+    [self.timelineSlider setMaximumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.16 green:0.18 blue:0.22 alpha:1.0] height:4.0f] forState:UIControlStateNormal];
+    [self.timelineSlider setThumbImage:[self customThumbImageWithSize:16.0f] forState:UIControlStateNormal];
     [self.timelineSlider addTarget:self action:@selector(onSliderTouchDown:) forControlEvents:UIControlEventTouchDown];
     [self.timelineSlider addTarget:self action:@selector(onSliderValueChanged:) forControlEvents:UIControlEventValueChanged];
     [self.timelineSlider addTarget:self action:@selector(onSliderTouchUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
@@ -937,11 +971,11 @@ static const NSInteger kScaleIconTag = 1;
     
     self.brightnessSlider = [self createLevelSlider];
     self.brightnessValueLabel = [self createLevelLabel];
-    self.brightnessScale = [self createScaleWithIcon:[self drawSunIcon] slider:self.brightnessSlider label:self.brightnessValueLabel];
+    self.brightnessScale = [self createScaleWithIcon:[self drawSunIconWithSize:HRCurrentScaleMetrics().iconSize] slider:self.brightnessSlider label:self.brightnessValueLabel];
     
     self.volumeSlider = [self createLevelSlider];
     self.volumeValueLabel = [self createLevelLabel];
-    self.volumeScale = [self createScaleWithIcon:[self drawSpeakerIcon] slider:self.volumeSlider label:self.volumeValueLabel];
+    self.volumeScale = [self createScaleWithIcon:[self drawSpeakerIconWithSize:HRCurrentScaleMetrics().iconSize] slider:self.volumeSlider label:self.volumeValueLabel];
     
     [self syncScalesWithSystem];
 }
@@ -950,10 +984,11 @@ static const NSInteger kScaleIconTag = 1;
 
 - (UISlider *)createLevelSlider
 {
+    HRScaleMetrics metrics = HRCurrentScaleMetrics();
     UISlider *slider = [[UISlider alloc] init];
-    [slider setMinimumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.90 green:0.10 blue:0.14 alpha:1.0]] forState:UIControlStateNormal];
-    [slider setMaximumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.16 green:0.18 blue:0.22 alpha:1.0]] forState:UIControlStateNormal];
-    [slider setThumbImage:[self customThumbImage] forState:UIControlStateNormal];
+    [slider setMinimumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.90 green:0.10 blue:0.14 alpha:1.0] height:metrics.trackHeight] forState:UIControlStateNormal];
+    [slider setMaximumTrackImage:[self customTrackImageWithColor:[UIColor colorWithRed:0.16 green:0.18 blue:0.22 alpha:1.0] height:metrics.trackHeight] forState:UIControlStateNormal];
+    [slider setThumbImage:[self customThumbImageWithSize:metrics.thumbSize] forState:UIControlStateNormal];
     slider.transform = CGAffineTransformMakeRotation(-M_PI_2); // минимум внизу
     return slider;
 }
@@ -963,7 +998,7 @@ static const NSInteger kScaleIconTag = 1;
     UILabel *label = [[UILabel alloc] init];
     label.backgroundColor = [UIColor clearColor];
     label.textColor = [UIColor whiteColor];
-    label.font = [UIFont boldSystemFontOfSize:12.0f];
+    label.font = [UIFont boldSystemFontOfSize:HRCurrentScaleMetrics().fontSize];
     label.textAlignment = NSTextAlignmentCenter;
     return label;
 }
@@ -989,15 +1024,16 @@ static const NSInteger kScaleIconTag = 1;
 - (void)layoutScale:(UIView *)scale slider:(UISlider *)slider label:(UILabel *)label
 {
     CGFloat height = scale.bounds.size.height;
-    CGFloat midX = kScaleWidth / 2.0f;
+    HRScaleMetrics metrics = HRCurrentScaleMetrics();
+    CGFloat midX = metrics.width / 2.0f;
     
-    label.frame = CGRectMake(0.0f, 6.0f, kScaleWidth, 16.0f);
-    [scale viewWithTag:kScaleIconTag].frame = CGRectMake(midX - 12.0f, height - 32.0f, 24.0f, 24.0f);
+    label.frame = CGRectMake(0.0f, 6.0f, metrics.width, metrics.labelHeight);
+    [scale viewWithTag:kScaleIconTag].frame = CGRectMake(midX - metrics.iconSize / 2.0f, height - metrics.iconSize - 8.0f, metrics.iconSize, metrics.iconSize);
     
     // У повёрнутого элемента frame задавать нельзя, только bounds и center
-    CGFloat sliderLength = height - kScaleExtraHeight;
-    slider.bounds = CGRectMake(0.0f, 0.0f, sliderLength, 24.0f);
-    slider.center = CGPointMake(midX, 26.0f + sliderLength / 2.0f);
+    CGFloat sliderLength = height - metrics.extraHeight;
+    slider.bounds = CGRectMake(0.0f, 0.0f, sliderLength, metrics.thumbSize + 8.0f);
+    slider.center = CGPointMake(midX, metrics.labelHeight + 10.0f + sliderLength / 2.0f);
 }
 
 - (void)syncScalesWithSystem
