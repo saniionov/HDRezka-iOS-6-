@@ -167,6 +167,15 @@
     [self.containerView addSubview:self.cancelButton];
 }
 
+- (void)setItemTitleColor:(UIColor *)color
+{
+    for (UIView *sub in self.scrollView.subviews) {
+        if ([sub isKindOfClass:[HRActionSheetButton class]]) {
+            [(HRActionSheetButton *)sub setTitleColor:color forState:UIControlStateNormal];
+        }
+    }
+}
+
 - (void)layoutSubviews
 {
     [super layoutSubviews];

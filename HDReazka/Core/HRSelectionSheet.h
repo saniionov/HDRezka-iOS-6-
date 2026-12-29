@@ -13,6 +13,9 @@
 @property (nonatomic, assign, readonly) NSInteger actionTag;
 @property (nonatomic, weak) id<HRSelectionSheetDelegate> delegate;
 
+// Цвет надписей на пунктах, по умолчанию красный. «Отмена» всегда белая
+- (void)setItemTitleColor:(UIColor *)color;
+
 - (instancetype)initWithTitle:(NSString *)title
                         items:(NSArray *)items
                      delegate:(id<HRSelectionSheetDelegate>)delegate

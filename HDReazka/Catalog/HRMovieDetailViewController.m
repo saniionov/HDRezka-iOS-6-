@@ -593,6 +593,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 - (void)showSelectionSheetWithTitle:(NSString *)title items:(NSArray *)items tag:(NSInteger)tag
 {
     HRSelectionSheet *sheet = [[HRSelectionSheet alloc] initWithTitle:title items:items delegate:self tag:tag];
+    if (tag == HRActionSheetTagResume) [sheet setItemTitleColor:[UIColor whiteColor]];
     UIView *targetView = self.tabBarController.view ?: (self.navigationController.view ?: self.view);
     [sheet showInView:targetView];
 }
