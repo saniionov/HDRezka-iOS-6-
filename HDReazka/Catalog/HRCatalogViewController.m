@@ -477,7 +477,9 @@ typedef enum {
     
     // Прежний список больше не нужен: освобождаем сетевую очередь, не дожидаясь ответа
     [self.catalogRequest cancel];
-    self.catalogRequest = [[HRHTTPClient sharedClient] GET:path parameters:nil completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+    self.catalogRequest = [[HRHTTPClient sharedClient] GET:path htmlParser:^id(NSString *html) {
+        return [HRCatalogParser parseCatalogHTML:html];
+    } completion:^(NSArray *parsedMovies, NSData *data, NSHTTPURLResponse *response, NSError *error) {
         // Уже выбрана другая категория или начат другой поиск
         if (generation != self.loadGeneration) return;
         self.catalogRequest = nil;
@@ -492,12 +494,6 @@ typedef enum {
             [self showLoadFailure:[NSString stringWithFormat:@"Сервер ответил ошибкой (код %ld).", (long)statusCode] forPath:path];
             return;
         }
-        
-        NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-        if (!html) {
-            html = [[NSString alloc] initWithData:data encoding:NSWindowsCP1251StringEncoding];
-        }
-        NSArray *parsedMovies = [HRCatalogParser parseCatalogHTML:html];
         
         if ([parsedMovies count] == 0 && !query) {
             [self showLoadFailure:@"На странице нет фильмов. Возможно, зеркало не работает или требует войти в аккаунт. Проверьте адрес и вход в настройках." forPath:path];

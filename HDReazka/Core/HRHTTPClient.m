@@ -10,6 +10,7 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
 @interface HRHTTPClient ()
 @property (nonatomic, strong) NSOperationQueue *networkQueue;
 @property (nonatomic, strong) NSOperationQueue *backgroundQueue; // ссылки для загрузок и плейлистов
+@property (nonatomic, strong) NSOperationQueue *parseQueue;      // разбор страниц: не задерживает ни сеть, ни экран
 @end
 
 @implementation HRHTTPClient
@@ -32,6 +33,8 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
         _networkQueue.maxConcurrentOperationCount = 1;
         _backgroundQueue = [[NSOperationQueue alloc] init];
         _backgroundQueue.maxConcurrentOperationCount = 1;
+        _parseQueue = [[NSOperationQueue alloc] init];
+        _parseQueue.maxConcurrentOperationCount = 1;
         
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
         if ([defaults objectForKey:kHRStoredAuthModeKey]) {
@@ -273,21 +276,44 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
  parameters:(NSDictionary *)parameters
  completion:(HRHTTPClientCompletionBlock)completion
 {
-    return [self performRequestWithMethod:@"GET" path:path parameters:parameters queue:self.networkQueue completion:completion];
+    return [self performRequestWithMethod:@"GET" path:path parameters:parameters queue:self.networkQueue parsing:nil completion:completion];
+}
+
+- (HRHTTPRequest *)GET:(NSString *)path
+            htmlParser:(HRHTMLParserBlock)parser
+            completion:(HRHTTPParsedCompletionBlock)completion
+{
+    __block id parsed = nil;
+    return [self performRequestWithMethod:@"GET"
+                                     path:path
+                               parameters:nil
+                                    queue:self.networkQueue
+                                  parsing:^(NSData *data, NSHTTPURLResponse *response) {
+                                      if ([response statusCode] >= 400) return;
+                                      
+                                      NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+                                      if (!html) {
+                                          html = [[NSString alloc] initWithData:data encoding:NSWindowsCP1251StringEncoding];
+                                      }
+                                      if (html) parsed = parser(html);
+                                  }
+                               completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+                                   if (completion) completion(parsed, data, response, error);
+                               }];
 }
 
 - (HRHTTPRequest *)POST:(NSString *)path
   parameters:(NSDictionary *)parameters
   completion:(HRHTTPClientCompletionBlock)completion
 {
-    return [self performRequestWithMethod:@"POST" path:path parameters:parameters queue:self.networkQueue completion:completion];
+    return [self performRequestWithMethod:@"POST" path:path parameters:parameters queue:self.networkQueue parsing:nil completion:completion];
 }
 
 - (HRHTTPRequest *)backgroundPOST:(NSString *)path
                        parameters:(NSDictionary *)parameters
                        completion:(HRHTTPClientCompletionBlock)completion
 {
-    return [self performRequestWithMethod:@"POST" path:path parameters:parameters queue:self.backgroundQueue completion:completion];
+    return [self performRequestWithMethod:@"POST" path:path parameters:parameters queue:self.backgroundQueue parsing:nil completion:completion];
 }
 
 // Ставит в заголовок все cookies зеркала, действующие на этот момент
@@ -320,6 +346,7 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
                             path:(NSString *)path
                       parameters:(NSDictionary *)parameters
                            queue:(NSOperationQueue *)queue
+                         parsing:(void (^)(NSData *data, NSHTTPURLResponse *response))parsing
                       completion:(HRHTTPClientCompletionBlock)completion
 {
     NSString *fullURLString = nil;
@@ -430,9 +457,22 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
         }
         
         NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [httpRequest finishWithData:data response:httpResponse error:error];
-        });
+        void (^finish)(void) = ^{
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [httpRequest finishWithData:data response:httpResponse error:error];
+            });
+        };
+        if (!parsing || !data || error) {
+            finish();
+            return;
+        }
+        
+        // Следующий запрос не ждёт разбора
+        [self.parseQueue addOperationWithBlock:^{
+            if (httpRequest.cancelled) return;
+            parsing(data, httpResponse);
+            finish();
+        }];
     }];
     return httpRequest;
 }

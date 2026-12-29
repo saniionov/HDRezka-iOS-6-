@@ -12,6 +12,10 @@ typedef NS_ENUM(NSInteger, HRAuthMode) {
     HRAuthModePublic = 1
 };
 
+// Разбор страницы. Выполняется в фоновом потоке, поэтому не должен трогать экраны и общие объекты
+typedef id (^HRHTMLParserBlock)(NSString *html);
+typedef void (^HRHTTPParsedCompletionBlock)(id parsed, NSData *data, NSHTTPURLResponse *response, NSError *error);
+
 @interface HRHTTPClient : NSObject
 
 @property (nonatomic, assign) HRAuthMode authMode;
@@ -38,6 +42,12 @@ typedef NS_ENUM(NSInteger, HRAuthMode) {
 - (HRHTTPRequest *)GET:(NSString *)path
  parameters:(NSDictionary *)parameters
  completion:(HRHTTPClientCompletionBlock)completion;
+
+// Страница, разобранная в фоне. completion вызывается в главном потоке.
+// parsed равен nil при ошибке сети, коде ответа от 400 и неизвестной кодировке
+- (HRHTTPRequest *)GET:(NSString *)path
+            htmlParser:(HRHTMLParserBlock)parser
+            completion:(HRHTTPParsedCompletionBlock)completion;
 
 - (HRHTTPRequest *)POST:(NSString *)path
   parameters:(NSDictionary *)parameters

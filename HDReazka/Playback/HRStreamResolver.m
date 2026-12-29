@@ -128,7 +128,16 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
         return nil;
     }
     
-    return [[HRHTTPClient sharedClient] GET:movie.detailURLString parameters:nil completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+    // Разбор идёт в фоне и меняет фильм, а этот объект в то же время читает экран.
+    // Поэтому разбираем копию и переносим результат уже в главном потоке
+    HRMovie *draft = [[HRMovie alloc] init];
+    draft.movieId = movie.movieId;
+    draft.detailURLString = movie.detailURLString;
+    draft.isSeries = movie.isSeries;
+    
+    return [[HRHTTPClient sharedClient] GET:movie.detailURLString htmlParser:^id(NSString *html) {
+        return [HRMoviePageParser parsePageHTML:html forMovie:draft];
+    } completion:^(HRMoviePage *page, NSData *data, NSHTTPURLResponse *response, NSError *error) {
         if (error || !data) {
             if (completion) completion(nil, movie.isSeries, @[], @[], 0, error);
             return;
@@ -141,16 +150,13 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
             return;
         }
         
-        NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-        if (!html) {
-            html = [[NSString alloc] initWithData:data encoding:NSWindowsCP1251StringEncoding];
-        }
-        if (!html) {
+        if (!page) {
             if (completion) completion(nil, movie.isSeries, @[], @[], 0, nil);
             return;
         }
         
-        HRMoviePage *page = [HRMoviePageParser parsePageHTML:html forMovie:movie];
+        movie.movieId = draft.movieId;
+        movie.isSeries = draft.isSeries;
         if (completion) {
             completion(page.descriptionText, page.isSeries, page.translators, page.seasonsData, page.defaultTranslatorId, nil);
         }
