@@ -25,6 +25,7 @@
 		2232ECAC30865F2C00BCD301 /* HRCatalogViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 2232ECAB30865F2C00BCD301 /* HRCatalogViewController.m */; };
 		2232ECAF3086615100BCD301 /* HRMovieDetailViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 2232ECAE3086615100BCD301 /* HRMovieDetailViewController.m */; };
 		2232ECB23086630700BCD301 /* HRStreamResolver.m in Sources */ = {isa = PBXBuildFile; fileRef = 2232ECB13086630700BCD301 /* HRStreamResolver.m */; };
+		22F5A15230FF000000150001 /* HRSubtitles.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A15130FF000000150001 /* HRSubtitles.m */; };
 		2232ECB43086639A00BCD301 /* MediaPlayer.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2232ECB33086639A00BCD301 /* MediaPlayer.framework */; };
 		2239902F3095D2060012C9EB /* HRCustomTabBar.m in Sources */ = {isa = PBXBuildFile; fileRef = 2239902E3095D2060012C9EB /* HRCustomTabBar.m */; };
 		2245B25830865106006B22ED /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B25730865106006B22ED /* UIKit.framework */; };
@@ -66,6 +67,7 @@
 		22F5A11230FF000000110001 /* HRHTTPRequestTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A11130FF000000110001 /* HRHTTPRequestTests.m */; };
 		22F5A13230FF000000130001 /* HRPlaybackPositionTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A13130FF000000130001 /* HRPlaybackPositionTests.m */; };
 		22F5A14230FF000000140001 /* HRImageCacheTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A14130FF000000140001 /* HRImageCacheTests.m */; };
+		22F5A16230FF000000160001 /* HRSubtitlesTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A16130FF000000160001 /* HRSubtitlesTests.m */; };
 		22F167BD308D01F70014AE50 /* Icon-72.png in Resources */ = {isa = PBXBuildFile; fileRef = 22F167BC308D01F70014AE50 /* Icon-72.png */; };
 		22F167BF308D01FD0014AE50 /* Icon-72@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 22F167BE308D01FD0014AE50 /* Icon-72@2x.png */; };
 		22F167C1308D02070014AE50 /* Icon-Small-40.png in Resources */ = {isa = PBXBuildFile; fileRef = 22F167C0308D02070014AE50 /* Icon-Small-40.png */; };
@@ -125,7 +127,9 @@
 		2232ECAD3086615100BCD301 /* HRMovieDetailViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRMovieDetailViewController.h; sourceTree = "<group>"; };
 		2232ECAE3086615100BCD301 /* HRMovieDetailViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRMovieDetailViewController.m; sourceTree = "<group>"; };
 		2232ECB03086630700BCD301 /* HRStreamResolver.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRStreamResolver.h; sourceTree = "<group>"; };
+		22F5A15030FF000000150001 /* HRSubtitles.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRSubtitles.h; sourceTree = "<group>"; };
 		2232ECB13086630700BCD301 /* HRStreamResolver.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRStreamResolver.m; sourceTree = "<group>"; };
+		22F5A15130FF000000150001 /* HRSubtitles.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRSubtitles.m; sourceTree = "<group>"; };
 		2232ECB33086639A00BCD301 /* MediaPlayer.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MediaPlayer.framework; path = System/Library/Frameworks/MediaPlayer.framework; sourceTree = SDKROOT; };
 		2239902D3095D2060012C9EB /* HRCustomTabBar.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRCustomTabBar.h; sourceTree = SOURCE_ROOT; };
 		2239902E3095D2060012C9EB /* HRCustomTabBar.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRCustomTabBar.m; sourceTree = SOURCE_ROOT; };
@@ -187,6 +191,7 @@
 		22F5A11130FF000000110001 /* HRHTTPRequestTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRHTTPRequestTests.m; sourceTree = "<group>"; };
 		22F5A13130FF000000130001 /* HRPlaybackPositionTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRPlaybackPositionTests.m; sourceTree = "<group>"; };
 		22F5A14130FF000000140001 /* HRImageCacheTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRImageCacheTests.m; sourceTree = "<group>"; };
+		22F5A16130FF000000160001 /* HRSubtitlesTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRSubtitlesTests.m; sourceTree = "<group>"; };
 		22F167BC308D01F70014AE50 /* Icon-72.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Icon-72.png"; sourceTree = "<group>"; };
 		22F167BE308D01FD0014AE50 /* Icon-72@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Icon-72@2x.png"; sourceTree = "<group>"; };
 		22F167C0308D02070014AE50 /* Icon-Small-40.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Icon-Small-40.png"; sourceTree = "<group>"; };
@@ -314,7 +319,9 @@
 			isa = PBXGroup;
 			children = (
 				2232ECB03086630700BCD301 /* HRStreamResolver.h */,
+				22F5A15030FF000000150001 /* HRSubtitles.h */,
 				2232ECB13086630700BCD301 /* HRStreamResolver.m */,
+				22F5A15130FF000000150001 /* HRSubtitles.m */,
 				22CD0B8630929DB90092BE43 /* HRGestureMoviePlayerViewController.h */,
 				22CD0B8730929DB90092BE43 /* HRGestureMoviePlayerViewController.m */,
 			);
@@ -458,6 +465,7 @@
 				22F5A11130FF000000110001 /* HRHTTPRequestTests.m */,
 				22F5A13130FF000000130001 /* HRPlaybackPositionTests.m */,
 				22F5A14130FF000000140001 /* HRImageCacheTests.m */,
+				22F5A16130FF000000160001 /* HRSubtitlesTests.m */,
 				22F5A07330F7000000070001 /* HRMoviePageParserTests.m */,
 				22F5A0A330FA0000000A0001 /* HRMovieSelectionTests.m */,
 				2245B28530865106006B22ED /* Supporting Files */,
@@ -605,6 +613,7 @@
 				2232ECAC30865F2C00BCD301 /* HRCatalogViewController.m in Sources */,
 				2232ECAF3086615100BCD301 /* HRMovieDetailViewController.m in Sources */,
 				2232ECB23086630700BCD301 /* HRStreamResolver.m in Sources */,
+				22F5A15230FF000000150001 /* HRSubtitles.m in Sources */,
 				220FE479308679FC00C97E1F /* HRDatabase.m in Sources */,
 				220FE47C30867D0700C97E1F /* HRLocalListViewController.m in Sources */,
 				22F5A08230F8000000080001 /* HRMenuGradientCell.m in Sources */,
@@ -643,6 +652,7 @@
 				22F5A11230FF000000110001 /* HRHTTPRequestTests.m in Sources */,
 				22F5A13230FF000000130001 /* HRPlaybackPositionTests.m in Sources */,
 				22F5A14230FF000000140001 /* HRImageCacheTests.m in Sources */,
+				22F5A16230FF000000160001 /* HRSubtitlesTests.m in Sources */,
 				22F5A07430F7000000070001 /* HRMoviePageParserTests.m in Sources */,
 				22F5A0A430FA0000000A0001 /* HRMovieSelectionTests.m in Sources */,
 			);

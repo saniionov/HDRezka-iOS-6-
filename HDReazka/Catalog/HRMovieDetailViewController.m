@@ -775,6 +775,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     [NSString stringWithFormat:@"%@ — S%02ldE%02ld", self.movie.title, (long)self.selection.season, (long)self.selection.episode] :
     (self.movie.title ?: @"Видео");
     playerVC.delegate = self;
+    playerVC.subtitlesSource = self.selection.subtitles;
     playerVC.startPosition = position;
     playerVC.positionHandler = [self positionHandlerForSeason:self.selection.season episode:self.selection.episode];
     
@@ -899,6 +900,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                       // Внутри плеера не спрашиваем: сразу продолжаем с сохранённого места
                                       [player playNewVideoWithURL:url
                                                             title:title
+                                                  subtitlesSource:subtitles
                                                     startPosition:[strongSelf savedPositionForSeason:season episode:episode].position
                                                   positionHandler:[strongSelf positionHandlerForSeason:season episode:episode]];
                                   }];

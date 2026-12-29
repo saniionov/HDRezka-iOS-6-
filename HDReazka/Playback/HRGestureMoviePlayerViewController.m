@@ -1,5 +1,6 @@
 #import "HRGestureMoviePlayerViewController.h"
 #import "HRBackgroundAudio.h"
+#import "HRSubtitles.h"
 #import <QuartzCore/QuartzCore.h>
 
 // Как часто сообщать место просмотра
@@ -39,6 +40,32 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
     metrics.extraHeight = metrics.labelHeight + metrics.iconSize + 22.0f;
     return metrics;
 }
+
+static NSString * const kSubtitlesEnabledKey = @"HR_SUBTITLES_ENABLED";
+static const NSTimeInterval kSubtitleInterval = 0.2;
+
+// Белый текст с чёрной обводкой: читается на любом фоне
+@interface HROutlinedLabel : UILabel
+@end
+
+@implementation HROutlinedLabel
+
+- (void)drawTextInRect:(CGRect)rect
+{
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGContextSetLineWidth(ctx, self.font.pointSize / 6.0f);
+    CGContextSetLineJoin(ctx, kCGLineJoinRound);
+    
+    CGContextSetTextDrawingMode(ctx, kCGTextStroke);
+    self.textColor = [UIColor blackColor];
+    [super drawTextInRect:rect];
+    
+    CGContextSetTextDrawingMode(ctx, kCGTextFill);
+    self.textColor = [UIColor whiteColor];
+    [super drawTextInRect:rect];
+}
+
+@end
 
 @interface HRGestureMoviePlayerViewController () <UIGestureRecognizerDelegate>
 
@@ -97,6 +124,17 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
 @property (nonatomic, assign) NSInteger startAttempts;
 @property (nonatomic, assign) NSTimeInterval lastStartAttemptTime;
 
+// Субтитры. Файл загружается, только когда они включены
+@property (nonatomic, strong) UIButton *btnSubtitles;
+@property (nonatomic, strong) UILabel *subtitleLabel;
+@property (nonatomic, strong) NSURL *subtitlesURL;      // nil, если русских нет
+@property (nonatomic, strong) HRSubtitles *subtitles;   // nil, пока не загружены
+@property (nonatomic, strong) NSTimer *subtitleTimer;
+@property (nonatomic, assign) BOOL subtitlesEnabled;
+@property (nonatomic, assign) BOOL subtitlesLoading;
+@property (nonatomic, assign) BOOL subtitlesFailed;
+@property (nonatomic, assign) NSUInteger subtitlesGeneration;
+
 // Переменные для жестов
 @property (nonatomic, assign) BOOL isScrubbing;
 @property (nonatomic, assign) BOOL isPanHorizontal;
@@ -119,6 +157,7 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
         _moviePlayer.scalingMode = MPMovieScalingModeAspectFit;
         _lastRenderedPlaybackState = MPMoviePlaybackStateStopped;
         _wasPlayingBeforeDisappear = YES;
+        _subtitlesEnabled = [[NSUserDefaults standardUserDefaults] boolForKey:kSubtitlesEnabledKey];
     }
     return self;
 }
@@ -149,6 +188,7 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
     
     [self ensureOverlayOnTop];
     [self startSyncTimer];
+    [self updateSubtitleTimer];
     [self updatePlaybackProgress];
     [self scheduleControlsHiding];
 }
@@ -248,8 +288,17 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
     self.lblScrubbingTime.textAlignment = NSTextAlignmentLeft;
     [self.scrubbingIndicatorView addSubview:self.lblScrubbingTime];
     
+    // Под кнопками и шкалами
+    self.subtitleLabel = [[HROutlinedLabel alloc] init];
+    self.subtitleLabel.backgroundColor = [UIColor clearColor];
+    self.subtitleLabel.textAlignment = NSTextAlignmentCenter;
+    self.subtitleLabel.numberOfLines = 0;
+    [self.overlayContainer addSubview:self.subtitleLabel];
+    
     [self buildTopBar];
     [self buildCards];
+    [self buildSubtitlesButton];
+    [self updateSubtitles];
     
     self.systemVolumeInterceptor = [[MPVolumeView alloc] initWithFrame:CGRectMake(-1000, -1000, 10, 10)];
     self.systemVolumeInterceptor.clipsToBounds = YES;
@@ -308,6 +357,8 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
     self.playbackSyncTimer = nil;
     [self.autoHideHUDTimer invalidate];
     self.autoHideHUDTimer = nil;
+    [self.subtitleTimer invalidate];
+    self.subtitleTimer = nil;
 }
 
 - (void)viewDidDisappear:(BOOL)animated
@@ -320,6 +371,7 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
 
 - (void)playNewVideoWithURL:(NSURL *)url
                       title:(NSString *)title
+            subtitlesSource:(NSString *)subtitlesSource
               startPosition:(NSTimeInterval)startPosition
             positionHandler:(HRPlaybackPositionHandler)positionHandler
 {
@@ -331,6 +383,7 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
     self.knownDuration = 0.0;
     self.lastReportedPosition = 0.0;
     self.waitsForNewVideo = YES;
+    self.subtitlesSource = subtitlesSource;
     
     self.movieTitle = title;
     self.timelineSlider.value = 0.0f;
@@ -366,6 +419,136 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
 {
     self.loadingContainer.alpha = 0.0f;
     [self.loadingSpinner stopAnimating];
+}
+
+#pragma mark - Субтитры
+
+- (void)setSubtitlesSource:(NSString *)source
+{
+    _subtitlesSource = [source copy];
+    self.subtitlesURL = [HRSubtitles russianURLFromSource:source];
+    self.subtitles = nil;
+    self.subtitlesLoading = NO;
+    self.subtitlesFailed = NO;
+    self.subtitlesGeneration++;
+    NSLog(@"[HRSubtitles] Ответ сайта: %@", ([source length] > 400) ? [source substringToIndex:400] : source);
+    
+    if ([self isViewLoaded]) [self updateSubtitles];
+}
+
+- (void)buildSubtitlesButton
+{
+    self.btnSubtitles = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.btnSubtitles.layer.cornerRadius = 6.0f;
+    self.btnSubtitles.layer.borderWidth = 1.0f;
+    self.btnSubtitles.layer.borderColor = [UIColor colorWithWhite:0.25f alpha:0.7f].CGColor;
+    self.btnSubtitles.titleLabel.font = [UIFont boldSystemFontOfSize:12.0f];
+    [self.btnSubtitles setTitle:@"СУБ" forState:UIControlStateNormal];
+    [self.btnSubtitles setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [self.btnSubtitles addTarget:self action:@selector(onSubtitlesTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.overlayContainer addSubview:self.btnSubtitles];
+}
+
+- (void)onSubtitlesTapped
+{
+    // После неудачной загрузки нажатие пробует ещё раз
+    self.subtitlesEnabled = !self.subtitlesEnabled || self.subtitlesFailed;
+    self.subtitlesFailed = NO;
+    [[NSUserDefaults standardUserDefaults] setBool:self.subtitlesEnabled forKey:kSubtitlesEnabledKey];
+    [self updateSubtitles];
+    [self scheduleControlsHiding];
+}
+
+// Приводит кнопку, текст, загрузку и таймер в соответствие с текущим видео и выбором пользователя
+- (void)updateSubtitles
+{
+    BOOL isOn = self.subtitlesEnabled && !self.subtitlesFailed;
+    self.btnSubtitles.hidden = (self.subtitlesURL == nil);
+    self.btnSubtitles.backgroundColor = isOn ? [UIColor colorWithRed:0.86f green:0.08f blue:0.12f alpha:1.0f]
+                                             : [UIColor colorWithWhite:0.12f alpha:0.8f];
+    [self showSubtitleText:nil];
+    [self.view setNeedsLayout];
+    
+    if (isOn && self.subtitlesURL && !self.subtitles && !self.subtitlesLoading) [self loadSubtitles];
+    [self updateSubtitleTimer];
+}
+
+- (void)loadSubtitles
+{
+    self.subtitlesLoading = YES;
+    NSUInteger generation = self.subtitlesGeneration;
+    __weak HRGestureMoviePlayerViewController *weakSelf = self;
+    [HRSubtitles loadFromURL:self.subtitlesURL completion:^(HRSubtitles *subtitles) {
+        HRGestureMoviePlayerViewController *strongSelf = weakSelf;
+        // Плеер закрыт или уже идёт другая серия
+        if (!strongSelf || generation != strongSelf.subtitlesGeneration) return;
+        
+        strongSelf.subtitlesLoading = NO;
+        strongSelf.subtitles = subtitles;
+        strongSelf.subtitlesFailed = (subtitles == nil);
+        [strongSelf updateSubtitles];
+        if (!subtitles && strongSelf.subtitlesEnabled) {
+            [strongSelf showSubtitleText:@"Не удалось загрузить субтитры"];
+            [strongSelf performSelector:@selector(showSubtitleText:) withObject:nil afterDelay:3.0];
+        }
+    }];
+}
+
+- (void)updateSubtitleTimer
+{
+    // Таймер удерживает плеер, поэтому без playbackSyncTimer (экран закрыт) не запускаем и его
+    BOOL needed = self.subtitlesEnabled && self.subtitles && self.playbackSyncTimer;
+    if (!needed) {
+        [self.subtitleTimer invalidate];
+        self.subtitleTimer = nil;
+    } else if (!self.subtitleTimer) {
+        self.subtitleTimer = [NSTimer scheduledTimerWithTimeInterval:kSubtitleInterval
+                                                              target:self
+                                                            selector:@selector(updateSubtitleText)
+                                                            userInfo:nil
+                                                             repeats:YES];
+    }
+}
+
+- (void)updateSubtitleText
+{
+    NSTimeInterval time = self.moviePlayer.currentPlaybackTime;
+    BOOL known = !self.waitsForNewVideo && !isnan(time);
+    [self showSubtitleText:known ? [self.subtitles textAtTime:time] : nil];
+}
+
+- (void)showSubtitleText:(NSString *)text
+{
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showSubtitleText:) object:nil];
+    if (text == self.subtitleLabel.text || [text isEqualToString:self.subtitleLabel.text]) return;
+    self.subtitleLabel.text = text;
+    [self layoutSubtitle];
+}
+
+// Над кнопками, а когда они скрыты, у нижнего края
+- (void)layoutSubtitle
+{
+    if ([self.subtitleLabel.text length] == 0) {
+        self.subtitleLabel.frame = CGRectZero;
+        return;
+    }
+    
+    CGFloat screenW = self.view.bounds.size.width;
+    CGFloat screenH = self.view.bounds.size.height;
+    BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
+    BOOL isPhonePortrait = !isPad && screenW < screenH;
+    self.subtitleLabel.font = [UIFont boldSystemFontOfSize:isPad ? 28.0f : (isPhonePortrait ? 16.0f : 19.0f)];
+    
+    // На iPhone стоя текст идёт под шкалами, иначе между ними
+    HRScaleMetrics metrics = HRCurrentScaleMetrics();
+    CGFloat sideSpace = isPhonePortrait ? 10.0f : metrics.margin + metrics.width + 8.0f;
+    CGFloat width = screenW - sideSpace * 2.0f;
+    CGSize size = [self.subtitleLabel.text sizeWithFont:self.subtitleLabel.font
+                                     constrainedToSize:CGSizeMake(width, screenH / 2.0f)
+                                         lineBreakMode:NSLineBreakByWordWrapping];
+    CGFloat height = ceilf(size.height) + 6.0f; // запас на обводку
+    CGFloat bottom = self.isHUDVisible ? self.cardPlayback.frame.origin.y - 6.0f : screenH - (isPad ? 30.0f : 10.0f);
+    self.subtitleLabel.frame = CGRectMake(sideSpace, floorf(bottom - height), width, height);
 }
 
 #pragma mark - Место просмотра
@@ -541,6 +724,16 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
     
     CGFloat leftEdge = 90.0f;
     CGFloat rightEdge = screenW - 46.0f;
+    
+    // На iPhone стоя в верхней панели тесно, поэтому кнопка субтитров стоит под ней
+    BOOL hasSubtitles = !self.btnSubtitles.hidden;
+    BOOL isPhonePortrait = !isLandscape && UI_USER_INTERFACE_IDIOM() != UIUserInterfaceIdiomPad;
+    if (isPhonePortrait) {
+        self.btnSubtitles.frame = CGRectMake(screenW - 50.0f, 55.0f, 42.0f, 32.0f);
+    } else {
+        self.btnSubtitles.frame = CGRectMake(screenW - 92.0f, 9.0f, 42.0f, 32.0f);
+        if (hasSubtitles) rightEdge -= 50.0f;
+    }
     CGFloat timeLblW = 44.0f;
     
     self.lblCurrentTime.frame = CGRectMake(leftEdge, 14, timeLblW, 22);
@@ -574,6 +767,10 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
     // Свайп такой же длины, как шкала, поэтому ползунок идёт вровень с пальцем
     CGFloat scaleTop = 50.0f + 8.0f;
     CGFloat scaleBottom = (padX >= scaleSpace) ? screenH - 8.0f : startY - 8.0f;
+    if (hasSubtitles && isPhonePortrait) {
+        scaleTop += 36.0f;    // кнопка субтитров
+        scaleBottom -= 44.0f; // две строки текста
+    }
     CGFloat fixedH = metrics.thumbSize + metrics.extraHeight;
     CGFloat scaleH = MIN(screenH * 0.45f, metrics.maxSwipe) + fixedH;
     scaleH = floorf(MIN(scaleH, scaleBottom - scaleTop));
@@ -597,6 +794,8 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
     self.btnPreviousTrack.center = CGPointMake(colW * 1.55f, midY);
     self.btnNextTrack.center = CGPointMake(colW * 3.45f, midY);
     self.btnStepForward30.center = CGPointMake(colW * 4.45f, midY);
+    
+    [self layoutSubtitle];
 }
 
 #pragma mark - Векторная Графика
@@ -1295,6 +1494,8 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
     
     [UIView animateWithDuration:0.25 animations:^{
         self.topHUDBar.alpha = 1.0f;
+        self.btnSubtitles.alpha = 1.0f;
+        [self layoutSubtitle];
         self.cardPlayback.alpha = 1.0f;
         self.brightnessScale.alpha = 1.0f;
         self.volumeScale.alpha = 1.0f;
@@ -1313,6 +1514,8 @@ static HRScaleMetrics HRCurrentScaleMetrics(void)
     
     [UIView animateWithDuration:0.25 animations:^{
         self.topHUDBar.alpha = 0.0f;
+        self.btnSubtitles.alpha = 0.0f;
+        [self layoutSubtitle];
         self.cardPlayback.alpha = 0.0f;
         self.brightnessScale.alpha = 0.0f;
         self.volumeScale.alpha = 0.0f;
