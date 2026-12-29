@@ -33,7 +33,7 @@
 		2245B28030865106006B22ED /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B25730865106006B22ED /* UIKit.framework */; };
 		2245B28130865106006B22ED /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B25930865106006B22ED /* Foundation.framework */; };
 		2245B28930865106006B22ED /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 2245B28730865106006B22ED /* InfoPlist.strings */; };
-		2245B28C30865106006B22ED /* HDReazkaTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 2245B28B30865106006B22ED /* HDReazkaTests.m */; };
+		2245B28C30865106006B22ED /* HRCatalogParserTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 2245B28B30865106006B22ED /* HRCatalogParserTests.m */; };
 		2245B2983086533F006B22ED /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B2973086533F006B22ED /* AVFoundation.framework */; };
 		2245B29A3086538D006B22ED /* libsqlite3.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B2993086538D006B22ED /* libsqlite3.dylib */; };
 		2245B29C3086539E006B22ED /* CFNetwork.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B29B3086539E006B22ED /* CFNetwork.framework */; };
@@ -115,8 +115,7 @@
 		2245B27E30865106006B22ED /* SenTestingKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SenTestingKit.framework; path = Library/Frameworks/SenTestingKit.framework; sourceTree = DEVELOPER_DIR; };
 		2245B28630865106006B22ED /* HDRezkaTests-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "HDRezkaTests-Info.plist"; sourceTree = "<group>"; };
 		2245B28830865106006B22ED /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-		2245B28A30865106006B22ED /* HDReazkaTests.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HDReazkaTests.h; sourceTree = "<group>"; };
-		2245B28B30865106006B22ED /* HDReazkaTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HDReazkaTests.m; sourceTree = "<group>"; };
+		2245B28B30865106006B22ED /* HRCatalogParserTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HRCatalogParserTests.m; sourceTree = "<group>"; };
 		2245B2973086533F006B22ED /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		2245B2993086538D006B22ED /* libsqlite3.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libsqlite3.dylib; path = usr/lib/libsqlite3.dylib; sourceTree = SDKROOT; };
 		2245B29B3086539E006B22ED /* CFNetwork.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CFNetwork.framework; path = System/Library/Frameworks/CFNetwork.framework; sourceTree = SDKROOT; };
@@ -387,8 +386,7 @@
 		2245B28430865106006B22ED /* HDReazkaTests */ = {
 			isa = PBXGroup;
 			children = (
-				2245B28A30865106006B22ED /* HDReazkaTests.h */,
-				2245B28B30865106006B22ED /* HDReazkaTests.m */,
+				2245B28B30865106006B22ED /* HRCatalogParserTests.m */,
 				2245B28530865106006B22ED /* Supporting Files */,
 			);
 			path = HDReazkaTests;
@@ -556,7 +554,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				2245B28C30865106006B22ED /* HDReazkaTests.m in Sources */,
+				2245B28C30865106006B22ED /* HRCatalogParserTests.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -679,13 +677,13 @@
 		2245B29330865106006B22ED /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				BUNDLE_LOADER = "$(BUILT_PRODUCTS_DIR)/HDReazka.app/HDReazka";
+				BUNDLE_LOADER = "$(BUILT_PRODUCTS_DIR)/HDRezka.app/HDRezka";
 				FRAMEWORK_SEARCH_PATHS = (
 					"\"$(SDKROOT)/Developer/Library/Frameworks\"",
 					"\"$(DEVELOPER_LIBRARY_DIR)/Frameworks\"",
 				);
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
-				GCC_PREFIX_HEADER = "HDReazka/HDReazka-Prefix.pch";
+				GCC_PREFIX_HEADER = "HDReazka/HDRezka-Prefix.pch";
 				INFOPLIST_FILE = "HDReazkaTests/HDRezkaTests-Info.plist";
 				PRODUCT_NAME = HDRezkaTests;
 				TEST_HOST = "$(BUNDLE_LOADER)";
@@ -696,13 +694,13 @@
 		2245B29430865106006B22ED /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				BUNDLE_LOADER = "$(BUILT_PRODUCTS_DIR)/HDReazka.app/HDReazka";
+				BUNDLE_LOADER = "$(BUILT_PRODUCTS_DIR)/HDRezka.app/HDRezka";
 				FRAMEWORK_SEARCH_PATHS = (
 					"\"$(SDKROOT)/Developer/Library/Frameworks\"",
 					"\"$(DEVELOPER_LIBRARY_DIR)/Frameworks\"",
 				);
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
-				GCC_PREFIX_HEADER = "HDReazka/HDReazka-Prefix.pch";
+				GCC_PREFIX_HEADER = "HDReazka/HDRezka-Prefix.pch";
 				INFOPLIST_FILE = "HDReazkaTests/HDRezkaTests-Info.plist";
 				PRODUCT_NAME = HDRezkaTests;
 				TEST_HOST = "$(BUNDLE_LOADER)";
