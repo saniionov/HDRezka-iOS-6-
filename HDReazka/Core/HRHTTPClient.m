@@ -224,7 +224,8 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
         
         NSError *jsonErr = nil;
         NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonErr];
-        BOOL ok = [[json objectForKey:@"success"] boolValue];
+        id successValue = [json isKindOfClass:[NSDictionary class]] ? [json objectForKey:@"success"] : nil;
+        BOOL ok = [successValue respondsToSelector:@selector(boolValue)] && [successValue boolValue];
         if (completion) {
             completion(ok, nil);
         }

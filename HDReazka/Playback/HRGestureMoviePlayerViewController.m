@@ -1,4 +1,5 @@
 #import "HRGestureMoviePlayerViewController.h"
+#import "HRDownloadManager.h"
 #import <QuartzCore/QuartzCore.h>
 
 @interface HRGestureMoviePlayerViewController () <UIGestureRecognizerDelegate>
@@ -87,6 +88,7 @@
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
+    [HRDownloadManager sharedManager].videoPlayerVisible = YES;
     [[UIApplication sharedApplication] setStatusBarHidden:YES withAnimation:UIStatusBarAnimationFade];
     
     if (self.wasPlayingBeforeDisappear) {
@@ -250,6 +252,12 @@
     self.playbackSyncTimer = nil;
     [self.autoHideHUDTimer invalidate];
     self.autoHideHUDTimer = nil;
+}
+
+- (void)viewDidDisappear:(BOOL)animated
+{
+    [super viewDidDisappear:animated];
+    [HRDownloadManager sharedManager].videoPlayerVisible = NO;
 }
 
 #pragma mark - Публичное API

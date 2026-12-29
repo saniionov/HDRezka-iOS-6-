@@ -29,6 +29,10 @@ typedef enum {
 @property (nonatomic, strong) UIView *headerContainer;
 @property (nonatomic, strong) UIView *categoriesBar;
 
+@property (nonatomic, strong) UILabel *messageLabel;
+@property (nonatomic, copy) NSString *loadedPath;
+@property (nonatomic, assign) NSUInteger loadGeneration;
+
 - (UIButton *)createCategoryButtonWithTitle:(NSString *)title cornerRadius:(CGFloat)cornerRadius tag:(NSInteger)tag;
 - (void)layoutGlossLayerForButton:(UIButton *)btn;
 - (void)updateCategoryButtonsStyle;
@@ -161,6 +165,16 @@ typedef enum {
     self.loadingIndicator.hidesWhenStopped = YES;
     [self.view addSubview:self.loadingIndicator];
     
+    // Сообщение вместо пустого списка: ошибка загрузки или пустой поиск
+    self.messageLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    self.messageLabel.backgroundColor = [UIColor clearColor];
+    self.messageLabel.textColor = [UIColor colorWithWhite:0.60f alpha:1.0f];
+    self.messageLabel.font = [UIFont systemFontOfSize:isPad ? 18.0f : 14.0f];
+    self.messageLabel.textAlignment = NSTextAlignmentCenter;
+    self.messageLabel.numberOfLines = 0;
+    self.messageLabel.hidden = YES;
+    [self.view addSubview:self.messageLabel];
+    
     self.navigationItem.rightBarButtonItem = [HRTheme createGlossyBarButtonWithTitle:@"Обновить"
                                                                               target:self
                                                                               action:@selector(startLoadingProcess)];
@@ -262,6 +276,9 @@ typedef enum {
     [self layoutGlossLayerForButton:self.seriesButton];
     
     self.loadingIndicator.center = CGPointMake(screenW / 2.0f, self.view.bounds.size.height / 2.0f);
+    
+    CGFloat messageW = MIN(screenW - 40.0f, 520.0f);
+    self.messageLabel.frame = CGRectIntegral(CGRectMake((screenW - messageW) / 2.0f, totalH + 10.0f, messageW, 170.0f));
 }
 
 - (void)layoutGlossLayerForButton:(UIButton *)btn
@@ -391,11 +408,17 @@ typedef enum {
             [client loginWithUsername:login
                              password:password
                            completion:^(BOOL success, NSError *error) {
-                               if (success) {
-                                   [self loadCatalog];
-                               } else {
-                                   [self.loadingIndicator stopAnimating];
+                               if (!success) {
+                                   // Без входа каталог может открыться, поэтому загрузку не прерываем
+                                   NSString *reason = [error localizedDescription] ?: @"Сервер не принял email или пароль. Проверьте их в настройках.";
+                                   UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Не удалось войти"
+                                                                                   message:reason
+                                                                                  delegate:nil
+                                                                         cancelButtonTitle:@"OK"
+                                                                         otherButtonTitles:nil];
+                                   [alert show];
                                }
+                               [self loadCatalog];
                            }];
             return;
         }
@@ -432,28 +455,77 @@ typedef enum {
         path = @"/series/";
     }
     
+    [self loadMoviesFromPath:path searchQuery:nil];
+}
+
+- (void)loadMoviesFromPath:(NSString *)path searchQuery:(NSString *)query
+{
+    self.loadGeneration++;
+    NSUInteger generation = self.loadGeneration;
+    
+    self.messageLabel.hidden = YES;
     [self.loadingIndicator startAnimating];
     
     [[HRHTTPClient sharedClient] GET:path parameters:nil completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+        // Уже выбрана другая категория или начат другой поиск
+        if (generation != self.loadGeneration) return;
         [self.loadingIndicator stopAnimating];
         
-        if (error || !data) {
-            UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Ошибка сети"
-                                                            message:[error localizedDescription]
-                                                           delegate:nil
-                                                  cancelButtonTitle:@"OK"
-                                                  otherButtonTitles:nil];
-            [alert show];
+        NSInteger statusCode = [response statusCode];
+        if (error || [data length] == 0) {
+            [self showLoadFailure:[error localizedDescription] ?: @"Сервер вернул пустой ответ." forPath:path];
+            return;
+        }
+        if (statusCode >= 400) {
+            [self showLoadFailure:[NSString stringWithFormat:@"Сервер ответил ошибкой (код %ld).", (long)statusCode] forPath:path];
             return;
         }
         
         NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+        if (!html) {
+            html = [[NSString alloc] initWithData:data encoding:NSWindowsCP1251StringEncoding];
+        }
         NSArray *parsedMovies = [HRCatalogParser parseCatalogHTML:html];
+        
+        if ([parsedMovies count] == 0 && !query) {
+            [self showLoadFailure:@"На странице нет фильмов. Возможно, зеркало не работает или требует войти в аккаунт. Проверьте адрес и вход в настройках." forPath:path];
+            return;
+        }
         
         [self.movies removeAllObjects];
         [self.movies addObjectsFromArray:parsedMovies];
+        self.loadedPath = path;
         [self.tableView reloadData];
+        
+        if ([parsedMovies count] == 0) {
+            [self showMessage:[NSString stringWithFormat:@"По запросу «%@» ничего не найдено.", query]];
+        }
     }];
+}
+
+- (void)showMessage:(NSString *)message
+{
+    self.messageLabel.text = message;
+    self.messageLabel.hidden = NO;
+}
+
+- (void)showLoadFailure:(NSString *)message forPath:(NSString *)path
+{
+    // Не удалось обновить открытый список: оставляем его и только сообщаем об ошибке
+    if ([self.movies count] > 0 && [path isEqualToString:self.loadedPath]) {
+        UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Не удалось обновить"
+                                                        message:message
+                                                       delegate:nil
+                                              cancelButtonTitle:@"OK"
+                                              otherButtonTitles:nil];
+        [alert show];
+        return;
+    }
+    
+    [self.movies removeAllObjects];
+    self.loadedPath = nil;
+    [self.tableView reloadData];
+    [self showMessage:[NSString stringWithFormat:@"%@\n\nНажмите «Обновить», чтобы попробовать снова.", message]];
 }
 
 - (void)performSearchWithQuery:(NSString *)query
@@ -461,7 +533,6 @@ typedef enum {
     if ([query length] == 0) return;
     
     self.isSearching = YES;
-    [self.loadingIndicator startAnimating];
     
     NSString *escapedQuery = (__bridge_transfer NSString *)CFURLCreateStringByAddingPercentEscapes(
                                                                                                    kCFAllocatorDefault,
@@ -473,26 +544,7 @@ typedef enum {
     
     NSString *searchPath = [NSString stringWithFormat:@"/search/?do=search&subaction=search&q=%@", escapedQuery];
     
-    [[HRHTTPClient sharedClient] GET:searchPath parameters:nil completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
-        [self.loadingIndicator stopAnimating];
-        
-        if (error || !data) {
-            UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Ошибка поиска"
-                                                            message:[error localizedDescription]
-                                                           delegate:nil
-                                                  cancelButtonTitle:@"OK"
-                                                  otherButtonTitles:nil];
-            [alert show];
-            return;
-        }
-        
-        NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-        NSArray *results = [HRCatalogParser parseCatalogHTML:html];
-        
-        [self.movies removeAllObjects];
-        [self.movies addObjectsFromArray:results];
-        [self.tableView reloadData];
-    }];
+    [self loadMoviesFromPath:searchPath searchQuery:query];
 }
 
 #pragma mark - UISearchBarDelegate

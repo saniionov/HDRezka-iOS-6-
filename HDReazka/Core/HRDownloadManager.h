@@ -17,6 +17,9 @@ typedef NS_ENUM(NSInteger, HRDownloadIndicatorState) {
 @property (nonatomic, strong, readonly) NSArray *tasks;
 @property (nonatomic, assign, readonly) HRDownloadIndicatorState indicatorState;
 
+// Плеер на экране: пока он открыт, аудиосессию отключать нельзя, иначе видео потеряет звук
+@property (nonatomic, assign) BOOL videoPlayerVisible;
+
 // Добавление задачи на скачивание
 - (void)downloadMovieTitle:(NSString *)title
                   subtitle:(NSString *)subtitle

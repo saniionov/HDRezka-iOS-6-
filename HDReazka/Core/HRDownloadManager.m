@@ -32,6 +32,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
 
 // Бесконечный фоновый аудиоплеер для обхода 10-минутного лимита
 @property (nonatomic, strong) AVAudioPlayer *silentAudioPlayer;
+@property (nonatomic, assign) BOOL audioSessionActivated;
 
 @end
 
@@ -90,7 +91,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     if (isEnabled) {
         if (!self.silentAudioPlayer) {
             [self setupSilentAudioPlayer];
-            NSLog(@"[HRDownloadManager] SilentAudioPlayer создан и запущен.");
+            NSLog(@"[HRDownloadManager] SilentAudioPlayer создан.");
         } else {
             NSLog(@"[HRDownloadManager] SilentAudioPlayer уже активен.");
         }
@@ -103,6 +104,28 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
             NSLog(@"[HRDownloadManager] SilentAudioPlayer уже был отключен.");
         }
     }
+    
+    // Настройка действует сразу, даже если загрузка уже идёт
+    [self updatePowerAssertionState];
+}
+
+- (void)setVideoPlayerVisible:(BOOL)visible
+{
+    _videoPlayerVisible = visible;
+    if (visible) {
+        // Звук видео не должен зависеть от переключателя беззвучного режима
+        [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
+    } else {
+        [self releaseAudioSessionIfPossible];
+    }
+}
+
+- (void)releaseAudioSessionIfPossible
+{
+    if (!self.audioSessionActivated || self.videoPlayerVisible || self.silentAudioPlayer.isPlaying) return;
+    
+    [[AVAudioSession sharedInstance] setActive:NO error:nil];
+    self.audioSessionActivated = NO;
 }
 
 - (void)setupSilentAudioPlayer
@@ -411,11 +434,12 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
         }
         
         // 3. Silent Audio: бесконечная работа при свернутом приложении (кнопка Home)
-        AVAudioSession *session = [AVAudioSession sharedInstance];
-        [session setCategory:AVAudioSessionCategoryPlayback error:nil];
-        [session setActive:YES error:nil];
-        
         if (self.silentAudioPlayer && !self.silentAudioPlayer.isPlaying) {
+            AVAudioSession *session = [AVAudioSession sharedInstance];
+            [session setCategory:AVAudioSessionCategoryPlayback error:nil];
+            [session setActive:YES error:nil];
+            self.audioSessionActivated = YES;
+            
             [self.silentAudioPlayer play];
             NSLog(@"[Background Audio] Бесконечный фоновый аудиоплеер запущен.");
         }
@@ -424,7 +448,6 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
         // Загрузок нет: освобождаем ресурсы
         if (self.silentAudioPlayer && self.silentAudioPlayer.isPlaying) {
             [self.silentAudioPlayer pause];
-            [[AVAudioSession sharedInstance] setActive:NO error:nil];
             NSLog(@"[Background Audio] Фоновый аудиоплеер остановлен.");
         }
         
@@ -439,6 +462,8 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
             self.bgTask = UIBackgroundTaskInvalid;
         }
     }
+    
+    [self releaseAudioSessionIfPossible];
 }
 
 #pragma mark - Логика Очереди (Queue Limit)
