@@ -42,25 +42,6 @@
     return (validCount > 0) ? m3u : nil;
 }
 
-+ (BOOL)copySingleVideoToClipboardTitle:(NSString *)title
-                              urlString:(NSString *)urlString
-{
-    NSString *content = [self playlistContentForSingleVideoTitle:title urlString:urlString];
-    if (!content) return NO;
-    [UIPasteboard generalPasteboard].string = content;
-    return YES;
-}
-
-+ (BOOL)copySeasonPlaylistToClipboardTitle:(NSString *)showTitle
-                               seasonTitle:(NSString *)seasonTitle
-                                  episodes:(NSArray *)episodes
-{
-    NSString *content = [self playlistContentForSeasonShowTitle:showTitle seasonTitle:seasonTitle episodes:episodes];
-    if (!content) return NO;
-    [UIPasteboard generalPasteboard].string = content;
-    return YES;
-}
-
 - (void)presentOpenInMenuWithContent:(NSString *)content
                        suggestedName:(NSString *)suggestedName
                               inView:(UIView *)view

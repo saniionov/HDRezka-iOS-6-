@@ -1,6 +1,5 @@
 #import "HRCatalogParser.h"
 #import "HRMovie.h"
-#import "HRTranslator.h"
 
 @implementation HRCatalogParser
 
@@ -49,8 +48,7 @@
         }
         
         if ([titleChunk length] > 0) {
-            NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+>" options:0 error:nil];
-            titleChunk = [regex stringByReplacingMatchesInString:titleChunk options:0 range:NSMakeRange(0, [titleChunk length]) withTemplate:@""];
+            titleChunk = [HRCatalogParser stringByStrippingTags:titleChunk];
             titleChunk = [self cleanHtmlEntities:titleChunk];
             movie.title = [titleChunk stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         }
@@ -79,8 +77,7 @@
         }
         
         if ([infoChunk length] > 0) {
-            NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+>" options:0 error:nil];
-            infoChunk = [regex stringByReplacingMatchesInString:infoChunk options:0 range:NSMakeRange(0, [infoChunk length]) withTemplate:@""];
+            infoChunk = [HRCatalogParser stringByStrippingTags:infoChunk];
             infoChunk = [self cleanHtmlEntities:infoChunk];
             movie.info = [infoChunk stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         }
@@ -134,72 +131,17 @@
     return [cleaned stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
-+ (NSString *)extractMovieIDFromHTML:(NSString *)html
++ (NSString *)stringByStrippingTags:(NSString *)text
 {
-    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"data-id=\"([0-9]+)\"" options:0 error:nil];
-    NSTextCheckingResult *match = [regex firstMatchInString:html options:0 range:NSMakeRange(0, html.length)];
-    if (match && match.numberOfRanges > 1) {
-        return [html substringWithRange:[match rangeAtIndex:1]];
-    }
-    return @"";
-}
-
-+ (NSString *)extractDescriptionFromHTML:(NSString *)html
-{
-    NSString *desc = [self extractBetween:@"class=\"b-post__description_text\">" and:@"</div>" from:html];
-    if ([desc length] > 0) {
-        NSRegularExpression *tagRegex = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+>" options:0 error:nil];
-        desc = [tagRegex stringByReplacingMatchesInString:desc options:0 range:NSMakeRange(0, [desc length]) withTemplate:@""];
-        desc = [self cleanHtmlEntities:desc];
-        return [desc stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    }
-    return @"";
-}
-
-+ (NSArray *)parseTranslatorsFromHTML:(NSString *)html
-{
-    NSMutableArray *translators = [NSMutableArray array];
+    if ([text length] == 0) return @"";
     
-    NSString *container = [self extractBetween:@"id=\"translators-list\"" and:@"</ul>" from:html];
-    if ([container length] == 0) {
-        container = [self extractBetween:@"class=\"b-translators__list\"" and:@"</ul>" from:html];
-    }
-    
-    if ([container length] > 0) {
-        NSArray *items = [container componentsSeparatedByString:@"<li"];
-        for (NSString *chunk in items) {
-            NSString *tId = [self extractBetween:@"data-translator_id=\"" and:@"\"" from:chunk];
-            if ([tId length] > 0) {
-                NSString *name = [self extractBetween:@"title=\"" and:@"\"" from:chunk];
-                if ([name length] == 0) {
-                    name = [self extractBetween:@">" and:@"</li>" from:chunk];
-                }
-                
-                NSRegularExpression *tagRegex = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+>" options:0 error:nil];
-                name = [tagRegex stringByReplacingMatchesInString:name options:0 range:NSMakeRange(0, [name length]) withTemplate:@""];
-                name = [self cleanHtmlEntities:name];
-                name = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-                
-                if ([name length] == 0) {
-                    name = [NSString stringWithFormat:@"Озвучка %@", tId];
-                }
-                
-                BOOL isPrem = ([chunk rangeOfString:@"premium"].location != NSNotFound ||
-                               [chunk rangeOfString:@"ico-lock"].location != NSNotFound);
-                HRTranslator *t = [[HRTranslator alloc] initWithId:tId name:name isPremium:isPrem];
-                [translators addObject:t];
-            }
-        }
-    }
-    
-    if ([translators count] == 0) {
-        NSString *defId = [self extractBetween:@"data-translator_id=\"" and:@"\"" from:html];
-        if ([defId length] == 0) defId = @"238";
-        HRTranslator *def = [[HRTranslator alloc] initWithId:defId name:@"По умолчанию" isPremium:NO];
-        [translators addObject:def];
-    }
-    
-    return translators;
+    // Компиляция регулярного выражения дорогая, поэтому оно создаётся один раз
+    static NSRegularExpression *tagRegex = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        tagRegex = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+>" options:0 error:nil];
+    });
+    return [tagRegex stringByReplacingMatchesInString:text options:0 range:NSMakeRange(0, [text length]) withTemplate:@""];
 }
 
 + (NSString *)extractBetween:(NSString *)start and:(NSString *)end from:(NSString *)source

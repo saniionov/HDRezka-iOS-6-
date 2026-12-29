@@ -1,8 +1,7 @@
 #import "HRStreamResolver.h"
 #import "HRHTTPClient.h"
 #import "HRMovie.h"
-#import "HRSeason.h"
-#import "HREpisode.h"
+#import "HRCatalogParser.h"
 
 @implementation HRStreamResolver
 
@@ -14,14 +13,14 @@
     if (!movie || !movie.detailURLString || [movie.detailURLString length] == 0) {
         if (completion) {
             NSError *err = [NSError errorWithDomain:@"HRStreamResolver" code:-1 userInfo:@{NSLocalizedDescriptionKey: @"Пустой URL карточки фильма"}];
-            completion(nil, NO, @[], @[], 0, nil, err);
+            completion(nil, NO, @[], @[], 0, err);
         }
         return;
     }
     
     [[HRHTTPClient sharedClient] GET:movie.detailURLString parameters:nil completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
         if (error || !data) {
-            if (completion) completion(nil, movie.isSeries, @[], @[], 0, nil, error);
+            if (completion) completion(nil, movie.isSeries, @[], @[], 0, error);
             return;
         }
         
@@ -30,7 +29,7 @@
             html = [[NSString alloc] initWithData:data encoding:NSWindowsCP1251StringEncoding];
         }
         if (!html) {
-            if (completion) completion(nil, movie.isSeries, @[], @[], 0, nil, nil);
+            if (completion) completion(nil, movie.isSeries, @[], @[], 0, nil);
             return;
         }
         
@@ -52,8 +51,7 @@
                 desc = [desc stringByReplacingOccurrencesOfString:@"<br>" withString:@"\n"];
                 desc = [desc stringByReplacingOccurrencesOfString:@"<br/>" withString:@"\n"];
                 desc = [desc stringByReplacingOccurrencesOfString:@"<br />" withString:@"\n"];
-                NSRegularExpression *stripTags = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+>" options:0 error:nil];
-                desc = [stripTags stringByReplacingMatchesInString:desc options:0 range:NSMakeRange(0, desc.length) withTemplate:@""];
+                desc = [HRCatalogParser stringByStrippingTags:desc];
                 descriptionText = [desc stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
             }
         }
@@ -79,8 +77,7 @@
             NSRegularExpression *titleAttrRegex = [NSRegularExpression regularExpressionWithPattern:@"title=['\"]([^'\"]+)['\"]" options:0 error:nil];
             NSTextCheckingResult *tm = [titleAttrRegex firstMatchInString:[html substringWithRange:m.range] options:0 range:NSMakeRange(0, m.range.length)];
             
-            NSRegularExpression *tagStrip = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+>" options:0 error:nil];
-            NSString *cleanTitle = [tagStrip stringByReplacingMatchesInString:rawTitle options:0 range:NSMakeRange(0, rawTitle.length) withTemplate:@""];
+            NSString *cleanTitle = [HRCatalogParser stringByStrippingTags:rawTitle];
             cleanTitle = [cleanTitle stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
             
             if ([cleanTitle length] == 0 && tm && tm.numberOfRanges > 1) {
@@ -133,22 +130,8 @@
             movie.isSeries = YES;
         }
         
-        NSDictionary *initialStreams = nil;
-        NSRegularExpression *streamsInHTMLRegex = [NSRegularExpression regularExpressionWithPattern:@"\"streams\"\\s*:\\s*\"([^\"]+)\""
-                                                                                            options:0
-                                                                                              error:nil];
-        NSTextCheckingResult *streamMatch = [streamsInHTMLRegex firstMatchInString:html options:0 range:NSMakeRange(0, html.length)];
-        if (streamMatch && streamMatch.numberOfRanges > 1) {
-            NSString *rawStreamStr = [html substringWithRange:[streamMatch rangeAtIndex:1]];
-            rawStreamStr = [rawStreamStr stringByReplacingOccurrencesOfString:@"\\/" withString:@"/"];
-            NSDictionary *decoded = [self parseStreamsFromRawURLString:rawStreamStr];
-            if ([decoded count] > 0) {
-                initialStreams = decoded;
-            }
-        }
-        
         if (completion) {
-            completion(descriptionText, isSeries, translators, seasonsData, defaultTranslatorId, initialStreams, nil);
+            completion(descriptionText, isSeries, translators, seasonsData, defaultTranslatorId, nil);
         }
     }];
 }
@@ -172,7 +155,6 @@
                                                                                      error:nil];
         NSRegularExpression *sIdAttr = [NSRegularExpression regularExpressionWithPattern:@"data-season_id=['\"](\\d+)['\"]" options:0 error:nil];
         NSRegularExpression *eIdAttr = [NSRegularExpression regularExpressionWithPattern:@"data-episode_id=['\"](\\d+)['\"]" options:0 error:nil];
-        NSRegularExpression *tagStrip = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+>" options:0 error:nil];
         
         NSArray *epMatches = [epLiRegex matchesInString:episodesHTML options:0 range:NSMakeRange(0, episodesHTML.length)];
         for (NSTextCheckingResult *em in epMatches) {
@@ -186,7 +168,7 @@
                 NSInteger sNum = [[fullTag substringWithRange:[sm rangeAtIndex:1]] integerValue];
                 NSInteger eNum = [[fullTag substringWithRange:[epm rangeAtIndex:1]] integerValue];
                 
-                NSString *cleanEpName = [tagStrip stringByReplacingMatchesInString:innerText options:0 range:NSMakeRange(0, innerText.length) withTemplate:@""];
+                NSString *cleanEpName = [HRCatalogParser stringByStrippingTags:innerText];
                 cleanEpName = [cleanEpName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
                 
                 NSMutableArray *list = [episodesBySeason objectForKey:@(sNum)];
@@ -214,8 +196,7 @@
         NSInteger sId = [[seasonsHTML substringWithRange:[sm rangeAtIndex:1]] integerValue];
         NSString *rawTitle = [seasonsHTML substringWithRange:[sm rangeAtIndex:2]];
         
-        NSRegularExpression *tagStrip = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+>" options:0 error:nil];
-        NSString *cleanTitle = [tagStrip stringByReplacingMatchesInString:rawTitle options:0 range:NSMakeRange(0, rawTitle.length) withTemplate:@""];
+        NSString *cleanTitle = [HRCatalogParser stringByStrippingTags:rawTitle];
         cleanTitle = [cleanTitle stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         
         if ([cleanTitle length] == 0) {
@@ -260,13 +241,10 @@
         return;
     }
     
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSString *favs = [defaults stringForKey:@"HR_AUTH_FAVS"] ?: @"";
-    
     NSMutableDictionary *params = [NSMutableDictionary dictionary];
     [params setObject:movieId forKey:@"id"];
     [params setObject:@(translatorId) forKey:@"translator_id"];
-    [params setObject:favs forKey:@"favs"];
+    [params setObject:@"" forKey:@"favs"];
     [params setObject:action forKey:@"action"];
     
     if (isSeries) {
@@ -326,9 +304,6 @@
         return;
     }
     
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSString *favs = [defaults stringForKey:@"HR_AUTH_FAVS"] ?: @"";
-    
     NSMutableArray *results = [NSMutableArray array];
     NSOperationQueue *queue = [[NSOperationQueue alloc] init];
     queue.maxConcurrentOperationCount = 2;
@@ -346,7 +321,7 @@
                                      @"translator_id": @(translatorId),
                                      @"season": @(season),
                                      @"episode": @(epId),
-                                     @"favs": favs,
+                                     @"favs": @"",
                                      @"action": @"get_stream"
                                      };
             

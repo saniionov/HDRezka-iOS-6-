@@ -1,5 +1,5 @@
 #import "HRDownloadManager.h"
-#import "HRM3UExporter.h"
+#import "HRHTTPClient.h"
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <dlfcn.h>
@@ -505,7 +505,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:task.remoteURLString]
                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                    timeoutInterval:60.0];
-    [req setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 6_1_3 like Mac OS X) AppleWebKit/536.26 (KHTML, like Gecko) Version/6.0 Mobile/10B326 Safari/8536.25" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:kHRPublicUserAgent forHTTPHeaderField:@"User-Agent"];
     
     if (task.downloadedBytes > 0) {
         NSString *rangeVal = [NSString stringWithFormat:@"bytes=%lld-", task.downloadedBytes];
@@ -719,20 +719,6 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     [self saveMetadataForTask:task];
     
     [[NSNotificationCenter defaultCenter] postNotificationName:kHRDownloadProgressNotification object:task];
-}
-
-#pragma mark - Экспорт в буфер обмена (M3U)
-
-- (void)copySingleVideoToClipboardTitle:(NSString *)title urlString:(NSString *)urlString
-{
-    [HRM3UExporter copySingleVideoToClipboardTitle:title urlString:urlString];
-}
-
-- (void)copySeasonPlaylistToClipboardTitle:(NSString *)showTitle
-                               seasonTitle:(NSString *)seasonTitle
-                                  episodes:(NSArray *)episodes
-{
-    [HRM3UExporter copySeasonPlaylistToClipboardTitle:showTitle seasonTitle:seasonTitle episodes:episodes];
 }
 
 @end

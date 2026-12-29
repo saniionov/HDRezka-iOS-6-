@@ -52,15 +52,9 @@ static UIImage *HRTintedImageWithColor(UIImage *image, UIColor *color)
 
 @property (nonatomic, strong) UIImageView *iconImageView;
 @property (nonatomic, strong) UILabel *titleLabel;
-@property (nonatomic, strong) UIView *badgeContainer;
-@property (nonatomic, strong) UILabel *badgeLabel;
-@property (nonatomic, copy) NSString *badgeValue;
-
 @property (nonatomic, strong) UIImage *normalImage;
 @property (nonatomic, strong) UIImage *selectedImage;
 @property (nonatomic, strong) UIImage *cachedTintedSelectedImage;
-
-- (void)setBadgeValue:(NSString *)badgeValue animated:(BOOL)animated;
 
 @end
 
@@ -205,33 +199,6 @@ static UIImage *HRTintedImageWithColor(UIImage *image, UIColor *color)
         _titleLabel.userInteractionEnabled = NO;
         
         [self addSubview:_titleLabel];
-        
-        // 5. Бейдж
-        _badgeContainer = [[UIView alloc] initWithFrame:CGRectZero];
-        
-        _badgeContainer.backgroundColor =
-        [UIColor colorWithRed:0.85f
-                        green:0.04f
-                         blue:0.06f
-                        alpha:1.0f];
-        
-        _badgeContainer.layer.borderColor =
-        [UIColor colorWithWhite:0.85f alpha:0.6f].CGColor;
-        
-        _badgeContainer.layer.borderWidth = 0.5f;
-        _badgeContainer.layer.masksToBounds = YES;
-        _badgeContainer.hidden = YES;
-        _badgeContainer.userInteractionEnabled = NO;
-        
-        _badgeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-        _badgeLabel.font = [UIFont boldSystemFontOfSize:isIPad ? 12.0f : 10.0f];
-        _badgeLabel.textColor = [UIColor whiteColor];
-        _badgeLabel.textAlignment = NSTextAlignmentCenter;
-        _badgeLabel.backgroundColor = [UIColor clearColor];
-        _badgeLabel.userInteractionEnabled = NO;
-        
-        [_badgeContainer addSubview:_badgeLabel];
-        [self addSubview:_badgeContainer];
     }
     
     return self;
@@ -293,30 +260,6 @@ static UIImage *HRTintedImageWithColor(UIImage *image, UIColor *color)
                h - labelH - bottomOffset,
                w - 2.0f,
                labelH);
-    
-    // Бейдж
-    if (!self.badgeContainer.hidden &&
-        [self.badgeValue length] > 0) {
-        
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        
-        CGSize bSize =
-        [self.badgeValue sizeWithFont:self.badgeLabel.font];
-        
-#pragma clang diagnostic pop
-        
-        CGFloat bH = isIPad ? 19.0f : 16.0f;
-        CGFloat bW = MAX(bH, bSize.width + 8.0f);
-        CGFloat bX = (w / 2.0f) + (iconSide / 2.0f) - 2.0f;
-        CGFloat bY = isIPad ? 3.0f : 2.0f;
-        
-        self.badgeContainer.frame =
-        CGRectMake(bX, bY, bW, bH);
-        
-        self.badgeContainer.layer.cornerRadius = bH / 2.0f;
-        self.badgeLabel.frame = self.badgeContainer.bounds;
-    }
 }
 
 #pragma mark - Selection & Tinting
@@ -353,37 +296,6 @@ static UIImage *HRTintedImageWithColor(UIImage *image, UIColor *color)
     self.transform = highlighted
     ? CGAffineTransformMakeScale(0.96f, 0.96f)
     : CGAffineTransformIdentity;
-}
-
-#pragma mark - Badge
-
-- (void)setBadgeValue:(NSString *)badgeValue
-             animated:(BOOL)animated
-{
-    _badgeValue = [badgeValue copy];
-    
-    BOOL show = (_badgeValue && [_badgeValue length] > 0);
-    
-    self.badgeLabel.text = _badgeValue;
-    [self setNeedsLayout];
-    
-    if (animated && show && self.badgeContainer.hidden) {
-        
-        self.badgeContainer.hidden = NO;
-        
-        self.badgeContainer.transform =
-        CGAffineTransformMakeScale(0.1f, 0.1f);
-        
-        [UIView animateWithDuration:0.2f
-                         animations:^{
-                             self.badgeContainer.transform =
-                             CGAffineTransformIdentity;
-                         }];
-        
-    } else {
-        
-        self.badgeContainer.hidden = !show;
-    }
 }
 
 @end
@@ -596,57 +508,6 @@ static UIImage *HRTintedImageWithColor(UIImage *image, UIColor *color)
         _HRCustomTabBarItemControl *item = self.itemViews[i];
         
         [item setSelected:(i == _selectedIndex)];
-    }
-}
-
-#pragma mark - Badge API
-
-- (void)setBadgeValue:(NSString *)badgeValue
-             forIndex:(NSInteger)index
-             animated:(BOOL)animated
-{
-    if (index >= 0 && index < [self.itemViews count]) {
-        
-        _HRCustomTabBarItemControl *item = self.itemViews[index];
-        
-        [item setBadgeValue:badgeValue animated:animated];
-    }
-}
-
-- (NSString *)badgeValueForIndex:(NSInteger)index
-{
-    if (index >= 0 && index < [self.itemViews count]) {
-        
-        _HRCustomTabBarItemControl *item = self.itemViews[index];
-        
-        return item.badgeValue;
-    }
-    
-    return nil;
-}
-
-#pragma mark - Visibility
-
-- (void)setBarHidden:(BOOL)hidden animated:(BOOL)animated
-{
-    CGFloat offset = hidden ? self.bounds.size.height : 0.0f;
-    
-    void (^animBlock)(void) = ^{
-        self.transform =
-        CGAffineTransformMakeTranslation(0.0f, offset);
-    };
-    
-    if (animated) {
-        
-        [UIView animateWithDuration:0.25f
-                              delay:0.0f
-                            options:UIViewAnimationOptionCurveEaseInOut
-                         animations:animBlock
-                         completion:nil];
-        
-    } else {
-        
-        animBlock();
     }
 }
 

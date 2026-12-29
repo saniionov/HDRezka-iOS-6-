@@ -43,6 +43,4 @@ typedef void (^HRHTTPClientCompletionBlock)(NSData *data, NSHTTPURLResponse *res
   parameters:(NSDictionary *)parameters
   completion:(HRHTTPClientCompletionBlock)completion;
 
-- (void)cancelAllRequests;
-
 @end

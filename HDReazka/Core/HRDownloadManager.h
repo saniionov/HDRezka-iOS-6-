@@ -32,12 +32,6 @@ typedef NS_ENUM(NSInteger, HRDownloadIndicatorState) {
 - (void)pauseAllTasks;
 - (void)resumeAllTasks;
 
-// Экспорт M3U-плейлистов в системный буфер обмена
-- (void)copySingleVideoToClipboardTitle:(NSString *)title urlString:(NSString *)urlString;
-- (void)copySeasonPlaylistToClipboardTitle:(NSString *)showTitle
-                               seasonTitle:(NSString *)seasonTitle
-                                  episodes:(NSArray *)episodes;
-
 // Удалить все загрузки
 - (BOOL)clearAllDownloads;
 

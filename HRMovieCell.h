@@ -9,8 +9,7 @@
 @property (nonatomic, strong) UILabel *subtitleLabel;
 @property (nonatomic, strong) UILabel *descriptionTextLabel;
 
-// Бейджи на постере
-@property (nonatomic, strong) UILabel *badgeSeriesLabel;
+// Бейдж на постере
 @property (nonatomic, strong) UILabel *badgeHDLabel;
 
 - (void)configureWithMovie:(HRMovie *)movie;

@@ -8,7 +8,6 @@ BOOL isSeries,
 NSArray *translators,
 NSArray *seasonsData,
 NSInteger defaultTranslatorId,
-NSDictionary *initialStreams,
 NSError *error);
 
 // Блок для получения конкретных потоков видео

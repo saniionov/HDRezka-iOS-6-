@@ -479,9 +479,4 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
                                                                                  );
 }
 
-- (void)cancelAllRequests
-{
-    [self.networkQueue cancelAllOperations];
-}
-
 @end

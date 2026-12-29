@@ -23,9 +23,6 @@
                        images:(NSArray *)images
                selectedImages:(NSArray *)selectedImages;
 
-- (void)setBadgeValue:(NSString *)badgeValue forIndex:(NSInteger)index animated:(BOOL)animated;
-- (NSString *)badgeValueForIndex:(NSInteger)index;
 - (void)selectItemAtIndex:(NSInteger)index animated:(BOOL)animated;
-- (void)setBarHidden:(BOOL)hidden animated:(BOOL)animated;
 
 @end

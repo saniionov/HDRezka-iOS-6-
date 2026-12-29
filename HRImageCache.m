@@ -111,7 +111,7 @@
                                 cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                             timeoutInterval:10.0];
         
-        [req setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 6_1_3 like Mac OS X) AppleWebKit/536.26 (KHTML, like Gecko) Version/6.0 Mobile/10B326 Safari/8536.25"
+        [req setValue:kHRPublicUserAgent
    forHTTPHeaderField:@"User-Agent"];
         
         [req setValue:@"image/jpeg,image/png,image/*;q=0.8"

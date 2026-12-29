@@ -122,17 +122,10 @@
             
             if (s > 0 && e > 0) {
                 cell.subtitleLabel.text = [NSString stringWithFormat:@"Сезон %ld, Серия %ld", (long)s, (long)e];
-                cell.badgeSeriesLabel.hidden = NO;
-                cell.badgeSeriesLabel.text = [NSString stringWithFormat:@"E%ld", (long)e];
-            } else {
-                cell.badgeSeriesLabel.hidden = YES;
-                if (movie.info && [movie.info length] > 0) {
-                    cell.subtitleLabel.text = movie.info;
-                }
+            } else if ([movie.info length] > 0) {
+                cell.subtitleLabel.text = movie.info;
             }
         }
-    } else {
-        cell.badgeSeriesLabel.hidden = YES;
     }
     
     cell.posterImageView.image = nil;

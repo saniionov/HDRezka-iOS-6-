@@ -69,51 +69,6 @@
     return [[UIBarButtonItem alloc] initWithCustomView:btn];
 }
 
-+ (UIBarButtonItem *)createGlossyMenuButtonWithTarget:(id)target action:(SEL)action
-{
-    UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
-    btn.frame = CGRectMake(0, 0, 34, 30);
-    [btn setTitle:@"☰" forState:UIControlStateNormal];
-    btn.titleLabel.font = [UIFont boldSystemFontOfSize:16.0f];
-    [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    [btn setTitleShadowColor:[UIColor colorWithWhite:0.0 alpha:0.7] forState:UIControlStateNormal];
-    btn.titleLabel.shadowOffset = CGSizeMake(0, -1);
-    
-    CAGradientLayer *grad = [CAGradientLayer layer];
-    grad.frame = btn.bounds;
-    grad.colors = @[
-                    (id)[UIColor colorWithRed:0.25 green:0.25 blue:0.25 alpha:1.0].CGColor,
-                    (id)[UIColor colorWithRed:0.12 green:0.12 blue:0.12 alpha:1.0].CGColor
-                    ];
-    grad.cornerRadius = 4.0f;
-    grad.borderWidth = 0.0f;
-    grad.borderColor = [UIColor clearColor].CGColor;
-    [btn.layer insertSublayer:grad atIndex:0];
-    
-    btn.layer.cornerRadius = 4.0f;
-    btn.layer.masksToBounds = YES;
-    btn.layer.borderWidth = 0.0f;
-    btn.layer.borderColor = [UIColor clearColor].CGColor;
-    
-    [btn addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
-    return [[UIBarButtonItem alloc] initWithCustomView:btn];
-}
-
-+ (UIBarButtonItem *)createRefreshIconBarButtonWithTarget:(id)target action:(SEL)action
-{
-    UIButton *refreshButton = [UIButton buttonWithType:UIButtonTypeCustom];
-    refreshButton.frame = CGRectMake(0.0f, 0.0f, 34.0f, 30.0f);
-    refreshButton.backgroundColor = [UIColor colorWithRed:0.10f green:0.10f blue:0.10f alpha:1.0f];
-    refreshButton.layer.cornerRadius = 5.0f;
-    refreshButton.layer.borderWidth = 0.0f;
-    refreshButton.layer.borderColor = [UIColor clearColor].CGColor;
-    refreshButton.titleLabel.font = [UIFont boldSystemFontOfSize:23.0f];
-    [refreshButton setTitle:@"↻" forState:UIControlStateNormal];
-    [refreshButton setTitleColor:[UIColor colorWithRed:0.95f green:0.18f blue:0.22f alpha:1.0f] forState:UIControlStateNormal];
-    [refreshButton addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
-    return [[UIBarButtonItem alloc] initWithCustomView:refreshButton];
-}
-
 + (UIImage *)createDownloadBarButtonIconWithColor:(UIColor *)iconColor
 {
     CGSize canvasSize = CGSizeMake(30.0f, 26.0f);

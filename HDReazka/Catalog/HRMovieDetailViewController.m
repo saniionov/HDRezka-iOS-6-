@@ -260,8 +260,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 - (void)playCurrentVideoInPlayer;
 - (void)downloadCurrentVideo;
 - (void)downloadEntireSeason;
-- (void)copyCurrentVideoM3U;
-- (void)copyEntireSeasonM3U;
 - (void)shareCurrentVideoM3U;
 - (void)shareEntireSeasonM3U;
 - (void)showExportMenu;
@@ -613,7 +611,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                               NSArray *translators,
                                               NSArray *seasonsData,
                                               NSInteger defaultTranslatorId,
-                                              NSDictionary *initialStreams,
                                               NSError *error) {
                                      if (detailGeneration != self.detailRequestGeneration) return;
                                      [self.spinner stopAnimating];
@@ -1250,20 +1247,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     [self showSimpleAlertTitle:@"Загрузка началась" message:@"Значок загрузок на главной стал зелёным. Загрузка продолжится в фоне."];
 }
 
-- (void)copyCurrentVideoM3U
-{
-    NSString *streamURL = [self bestStreamURLForCurrentSelection];
-    if (!streamURL || [streamURL length] == 0) {
-        [self showSimpleAlertTitle:@"Ошибка" message:@"Прямая ссылка на видео еще не получена."];
-        return;
-    }
-    
-    NSString *title = self.isSeriesMovie ? [NSString stringWithFormat:@"%@ - S%02ldE%02ld", self.movie.title, (long)self.selectedSeason, (long)self.selectedEpisode] : self.movie.title;
-    [HRM3UExporter copySingleVideoToClipboardTitle:title urlString:streamURL];
-    
-    [self showSimpleAlertTitle:@"Скопировано" message:@"M3U-ссылка скопирована в буфер обмена."];
-}
-
 - (void)shareCurrentVideoM3U
 {
     NSString *streamURL = [self bestStreamURLForCurrentSelection];
@@ -1317,33 +1300,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                                                                      errorHandler:^(NSString *errorTitle, NSString *errorMessage) {
                                                                                          [weakSelf showSimpleAlertTitle:errorTitle message:errorMessage];
                                                                                      }];
-                                               }];
-}
-
-- (void)copyEntireSeasonM3U
-{
-    [self.spinner startAnimating];
-    NSArray *episodesList = [self episodesForSelectedSeason];
-    
-    [HRStreamResolver fetchSeasonEpisodeStreamsForMovieId:self.movie.movieId
-                                             translatorId:self.selectedTranslatorId
-                                                   season:self.selectedSeason
-                                             episodesList:episodesList
-                                         preferredQuality:self.selectedQuality
-                                               completion:^(NSArray *resolvedEpisodes) {
-                                                   [self.spinner stopAnimating];
-                                                   if (!resolvedEpisodes || [resolvedEpisodes count] == 0) {
-                                                       [self showSimpleAlertTitle:@"Ошибка" message:@"Не удалось получить ссылки на серии сезона."];
-                                                       return;
-                                                   }
-                                                   
-                                                   NSString *seasonTitle = [NSString stringWithFormat:@"Сезон %ld", (long)self.selectedSeason];
-                                                   [HRM3UExporter copySeasonPlaylistToClipboardTitle:self.movie.title
-                                                                                         seasonTitle:seasonTitle
-                                                                                            episodes:resolvedEpisodes];
-                                                   
-                                                   NSString *msg = [NSString stringWithFormat:@"Плейлист сезона (%lu серий) скопирован в буфер обмена!", (unsigned long)[resolvedEpisodes count]];
-                                                   [self showSimpleAlertTitle:@"M3U готов" message:msg];
                                                }];
 }
 
