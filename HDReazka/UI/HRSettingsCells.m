@@ -165,7 +165,8 @@
 {
     self.titleLabel.text = title;
     
-    if (self.switchControl && self.switchControl != sw) {
+    // Прежний переключатель мог уже перейти в другую ячейку: оттуда его убирать нельзя
+    if (self.switchControl != sw && self.switchControl.superview == self.plateView) {
         [self.switchControl removeFromSuperview];
     }
     self.switchControl = sw;
