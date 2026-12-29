@@ -1,6 +1,7 @@
 #import "HRMovieDetailViewController.h"
 #import "HRStreamResolver.h"
 #import "HRMovie.h"
+#import "HRMovieSelection.h"
 #import "HRImageCache.h"
 #import "HRDatabase.h"
 #import "HRDownloadManager.h"
@@ -40,31 +41,14 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 @property (nonatomic, strong) HRMovieHeaderView *headerView;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) HRM3UExporter *m3uExporter;
-@property (nonatomic, strong) NSMutableArray *translators;
-@property (nonatomic, strong) NSMutableArray *seasonsData;
-
-@property (nonatomic, assign) NSInteger selectedTranslatorId;
-@property (nonatomic, assign) NSInteger selectedSeason;
-@property (nonatomic, assign) NSInteger selectedEpisode;
-@property (nonatomic, copy) NSString *selectedQuality;
-
-@property (nonatomic, strong) NSDictionary *currentStreams;
-@property (nonatomic, copy) NSString *currentSubtitles;
-@property (nonatomic, assign) BOOL isSeriesMovie;
+@property (nonatomic, strong) HRMovieSelection *selection;
 @property (nonatomic, assign) NSUInteger streamRequestGeneration;
 @property (nonatomic, assign) NSUInteger detailRequestGeneration;
-
-// Последний рабочий выбор: к нему возвращаемся, если новая озвучка не дала ссылок
-@property (nonatomic, strong) NSDictionary *previousSelection;
-@property (nonatomic, assign) NSInteger defaultTranslatorId;
 
 // Серия, которую плеер запросил, но ссылка на неё ещё не пришла
 @property (nonatomic, assign) BOOL hasPendingEpisode;
 @property (nonatomic, assign) NSInteger pendingSeason;
 @property (nonatomic, assign) NSInteger pendingEpisode;
-
-// Разрешает один раз сменить недоступную озвучку из истории на обычную
-@property (nonatomic, assign) BOOL canFallBackToFreeTranslator;
 
 // Меню плейлиста, которое откроется после закрытия сообщения о пропущенных сериях
 @property (nonatomic, copy) void (^playlistMenuAfterAlert)(void);
@@ -75,7 +59,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 - (void)shareCurrentVideoM3U;
 - (void)shareEntireSeasonM3U;
 - (void)showExportMenu;
-- (void)normalizeSeasonAndEpisodeSelection;
 - (void)requestVideoStreams;
 - (void)updatePadPlayButtonTitle;
 
@@ -88,11 +71,10 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _movie = movie;
-        _isSeriesMovie = movie.isSeries;
-        _translators = [[NSMutableArray alloc] init];
-        _seasonsData = [[NSMutableArray alloc] init];
         _m3uExporter = [[HRM3UExporter alloc] init];
-        _selectedQuality = [[NSUserDefaults standardUserDefaults] stringForKey:@"HR_DEFAULT_QUALITY"] ?: @"720p";
+        _selection = [[HRMovieSelection alloc] init];
+        _selection.isSeries = movie.isSeries;
+        _selection.quality = [[NSUserDefaults standardUserDefaults] stringForKey:@"HR_DEFAULT_QUALITY"] ?: @"720p";
         
         HRMovie *savedMovie = movie.hasSavedSelection ? movie : nil;
         if (!savedMovie) {
@@ -105,9 +87,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         }
         
         // Для фильма сезон и серия сбросятся в 0, когда загрузится страница
-        _selectedSeason = MAX(savedMovie.savedSeason, 1);
-        _selectedEpisode = MAX(savedMovie.savedEpisode, 1);
-        _selectedTranslatorId = MAX(savedMovie.savedTranslatorId, 0);
+        _selection.season = MAX(savedMovie.savedSeason, 1);
+        _selection.episode = MAX(savedMovie.savedEpisode, 1);
+        _selection.translatorId = MAX(savedMovie.savedTranslatorId, 0);
     }
     return self;
 }
@@ -152,9 +134,8 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 - (void)refreshCardTapped:(id)sender
 {
     self.streamRequestGeneration++;
-    [self restorePreviousSelection];
-    self.currentStreams = nil;
-    self.currentSubtitles = nil;
+    [self.selection restorePreviousSelection];
+    [self.selection clearStreams];
     [self updatePadPlayButtonTitle];
     [self.tableView reloadData];
     [self loadMoviePageDetails];
@@ -162,9 +143,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 - (void)saveCurrentHistory
 {
-    NSString *sStr = [NSString stringWithFormat:@"%ld", (long)self.selectedSeason];
-    NSString *eStr = [NSString stringWithFormat:@"%ld", (long)self.selectedEpisode];
-    NSString *tStr = [NSString stringWithFormat:@"%ld", (long)self.selectedTranslatorId];
+    NSString *sStr = [NSString stringWithFormat:@"%ld", (long)self.selection.season];
+    NSString *eStr = [NSString stringWithFormat:@"%ld", (long)self.selection.episode];
+    NSString *tStr = [NSString stringWithFormat:@"%ld", (long)self.selection.translatorId];
     [[HRDatabase sharedDatabase] savePlaybackHistoryForMovie:self.movie season:sStr episode:eStr translatorId:tStr];
 }
 
@@ -216,7 +197,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 - (void)updatePadPlayButtonTitle
 {
-    [self.headerView setStreamReady:([self.currentStreams count] > 0)];
+    [self.headerView setStreamReady:([self.selection.streams count] > 0)];
 }
 
 - (void)updateFavoriteButtonStyle
@@ -230,9 +211,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     if (isFav) {
         [[HRDatabase sharedDatabase] removeFavoriteWithMovieId:self.movie.movieId];
     } else {
-        NSString *sStr = [NSString stringWithFormat:@"%ld", (long)self.selectedSeason];
-        NSString *eStr = [NSString stringWithFormat:@"%ld", (long)self.selectedEpisode];
-        NSString *tStr = [NSString stringWithFormat:@"%ld", (long)self.selectedTranslatorId];
+        NSString *sStr = [NSString stringWithFormat:@"%ld", (long)self.selection.season];
+        NSString *eStr = [NSString stringWithFormat:@"%ld", (long)self.selection.episode];
+        NSString *tStr = [NSString stringWithFormat:@"%ld", (long)self.selection.translatorId];
         [[HRDatabase sharedDatabase] addFavorite:self.movie season:sStr episode:eStr translatorId:tStr];
     }
     [self updateFavoriteButtonStyle];
@@ -261,54 +242,12 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                          return;
                                      }
                                      
-                                     self.isSeriesMovie = isSeries;
-                                     self.defaultTranslatorId = defaultTranslatorId;
-                                     self.canFallBackToFreeTranslator = YES;
-                                     self.previousSelection = nil;
+                                     [self.selection applyPageWithSeries:isSeries
+                                                              translators:translators
+                                                              seasonsData:seasonsData
+                                                      defaultTranslatorId:defaultTranslatorId];
                                      [self.headerView showDescriptionText:descriptionText];
                                      
-                                     [self.translators removeAllObjects];
-                                     if (translators) {
-                                         [self.translators addObjectsFromArray:translators];
-                                     }
-                                     
-                                     [self.seasonsData removeAllObjects];
-                                     if (seasonsData) {
-                                         [self.seasonsData addObjectsFromArray:seasonsData];
-                                     }
-                                     
-                                     BOOL selectedTranslatorExists = NO;
-                                     BOOL defaultTranslatorExists = NO;
-                                     NSInteger firstTranslatorId = 0;
-                                     for (NSDictionary *translator in self.translators) {
-                                         NSInteger translatorId = [[translator objectForKey:@"id"] integerValue];
-                                         if (firstTranslatorId == 0) firstTranslatorId = translatorId;
-                                         if (translatorId == self.selectedTranslatorId) selectedTranslatorExists = YES;
-                                         if (translatorId == defaultTranslatorId) defaultTranslatorExists = YES;
-                                     }
-                                     
-                                     if ([self.translators count] > 0 && !selectedTranslatorExists) {
-                                         if (defaultTranslatorId > 0 && defaultTranslatorExists) {
-                                             self.selectedTranslatorId = defaultTranslatorId;
-                                         } else {
-                                             self.selectedTranslatorId = firstTranslatorId;
-                                         }
-                                     } else if (self.selectedTranslatorId == 0) {
-                                         if (defaultTranslatorId > 0 && defaultTranslatorExists) {
-                                             self.selectedTranslatorId = defaultTranslatorId;
-                                         } else if (firstTranslatorId > 0) {
-                                             self.selectedTranslatorId = firstTranslatorId;
-                                         }
-                                     }
-                                     
-                                     if (self.selectedTranslatorId != defaultTranslatorId) {
-                                         [self.seasonsData removeAllObjects];
-                                     }
-                                     
-                                     [self normalizeSeasonAndEpisodeSelection];
-                                     
-                                     self.currentStreams = nil;
-                                     self.currentSubtitles = nil;
                                      [self updatePadPlayButtonTitle];
                                      
                                      [self.tableView reloadData];
@@ -316,77 +255,30 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                  }];
 }
 
-- (void)normalizeSeasonAndEpisodeSelection
-{
-    if (!self.isSeriesMovie) {
-        self.selectedSeason = 0;
-        self.selectedEpisode = 0;
-        return;
-    }
-    
-    if ([self.seasonsData count] == 0) {
-        if (self.selectedSeason <= 0) self.selectedSeason = 1;
-        if (self.selectedEpisode <= 0) self.selectedEpisode = 1;
-        return;
-    }
-    
-    NSDictionary *selectedSeasonData = nil;
-    for (NSDictionary *seasonData in self.seasonsData) {
-        if ([[seasonData objectForKey:@"id"] integerValue] == self.selectedSeason) {
-            selectedSeasonData = seasonData;
-            break;
-        }
-    }
-    
-    if (!selectedSeasonData) {
-        selectedSeasonData = [self.seasonsData objectAtIndex:0];
-        self.selectedSeason = [[selectedSeasonData objectForKey:@"id"] integerValue];
-    }
-    
-    NSArray *episodes = [selectedSeasonData objectForKey:@"episodes"];
-    if (![episodes isKindOfClass:[NSArray class]] || [episodes count] == 0) {
-        if (self.selectedEpisode <= 0) self.selectedEpisode = 1;
-        return;
-    }
-    
-    BOOL episodeExists = NO;
-    for (NSDictionary *episodeData in episodes) {
-        if ([[episodeData objectForKey:@"id"] integerValue] == self.selectedEpisode) {
-            episodeExists = YES;
-            break;
-        }
-    }
-    
-    if (!episodeExists) {
-        self.selectedEpisode = [[[episodes objectAtIndex:0] objectForKey:@"id"] integerValue];
-    }
-}
-
 - (void)requestVideoStreams
 {
     [self.spinner startAnimating];
     
     NSString *action = @"get_movie";
-    if (self.isSeriesMovie) {
-        action = ([self.seasonsData count] == 0) ? @"get_episodes" : @"get_stream";
+    if (self.selection.isSeries) {
+        action = ([self.selection.seasonsData count] == 0) ? @"get_episodes" : @"get_stream";
     }
     
     self.streamRequestGeneration++;
     NSUInteger requestGeneration = self.streamRequestGeneration;
     
     [HRStreamResolver fetchStreamsForMovieId:self.movie.movieId
-                                translatorId:self.selectedTranslatorId
-                                      season:self.selectedSeason
-                                     episode:self.selectedEpisode
-                                    isSeries:self.isSeriesMovie
+                                translatorId:self.selection.translatorId
+                                      season:self.selection.season
+                                     episode:self.selection.episode
+                                    isSeries:self.selection.isSeries
                                       action:action
                                   completion:^(NSDictionary *streams, NSString *subtitles, NSArray *updatedSeasonsData, NSError *error) {
                                       if (requestGeneration != self.streamRequestGeneration) return;
                                       [self.spinner stopAnimating];
                                       
                                       if (error) {
-                                          self.currentStreams = nil;
-                                          self.currentSubtitles = nil;
+                                          [self.selection clearStreams];
                                           [self updatePadPlayButtonTitle];
                                           [self.tableView reloadData];
                                           [self handleStreamFailure:error];
@@ -394,37 +286,28 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                       }
                                       
                                       if ([updatedSeasonsData count] > 0) {
-                                          [self.seasonsData removeAllObjects];
-                                          [self.seasonsData addObjectsFromArray:updatedSeasonsData];
-                                          [self normalizeSeasonAndEpisodeSelection];
+                                          [self.selection updateSeasonsData:updatedSeasonsData];
                                       }
                                       
-                                      if ([action isEqualToString:@"get_episodes"] && [self.seasonsData count] > 0) {
-                                          self.currentStreams = nil;
-                                          self.currentSubtitles = nil;
+                                      if ([action isEqualToString:@"get_episodes"] && [self.selection.seasonsData count] > 0) {
+                                          [self.selection clearStreams];
                                           [self updatePadPlayButtonTitle];
                                           [self.tableView reloadData];
-                                          if (self.selectedSeason > 0 && self.selectedEpisode > 0) {
+                                          if (self.selection.season > 0 && self.selection.episode > 0) {
                                               [self requestVideoStreams];
                                           }
                                           return;
                                       }
                                       
                                       if (streams && [streams count] > 0) {
-                                          self.currentStreams = streams;
-                                          self.currentSubtitles = subtitles;
-                                          [self syncSelectedQualityWithAvailableStreams];
-                                          
                                           // Озвучка рабочая: теперь её можно запомнить
-                                          self.previousSelection = nil;
-                                          self.canFallBackToFreeTranslator = NO;
+                                          [self.selection confirmWithStreams:streams subtitles:subtitles];
                                           [self saveCurrentHistory];
                                           
                                           [self updatePadPlayButtonTitle];
                                           [self.tableView reloadData];
                                       } else {
-                                          self.currentStreams = nil;
-                                          self.currentSubtitles = nil;
+                                          [self.selection clearStreams];
                                           [self updatePadPlayButtonTitle];
                                           [self.tableView reloadData];
                                           [self handleStreamFailure:nil];
@@ -432,73 +315,15 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                   }];
 }
 
-// Ссылки прежней серии нельзя запускать под именем новой
-- (void)clearStreamsOfPreviousSelection
-{
-    self.currentStreams = nil;
-    self.currentSubtitles = nil;
-    [self updatePadPlayButtonTitle];
-}
-
 #pragma mark - Недоступная озвучка
-
-- (NSDictionary *)translatorWithId:(NSInteger)translatorId
-{
-    for (NSDictionary *translator in self.translators) {
-        if ([[translator objectForKey:@"id"] integerValue] == translatorId) return translator;
-    }
-    return nil;
-}
-
-- (void)rememberPreviousSelection
-{
-    // Если предыдущая смена озвучки ещё не подтверждена, прежний рабочий выбор уже сохранён
-    if (self.previousSelection) return;
-    
-    NSMutableDictionary *selection = [NSMutableDictionary dictionary];
-    [selection setObject:@(self.selectedTranslatorId) forKey:@"translatorId"];
-    [selection setObject:@(self.selectedSeason) forKey:@"season"];
-    [selection setObject:@(self.selectedEpisode) forKey:@"episode"];
-    [selection setObject:[NSArray arrayWithArray:self.seasonsData] forKey:@"seasonsData"];
-    if (self.currentStreams) [selection setObject:self.currentStreams forKey:@"streams"];
-    if (self.currentSubtitles) [selection setObject:self.currentSubtitles forKey:@"subtitles"];
-    self.previousSelection = selection;
-}
-
-- (BOOL)restorePreviousSelection
-{
-    NSDictionary *selection = self.previousSelection;
-    if (!selection) return NO;
-    self.previousSelection = nil;
-    
-    self.selectedTranslatorId = [[selection objectForKey:@"translatorId"] integerValue];
-    self.selectedSeason = [[selection objectForKey:@"season"] integerValue];
-    self.selectedEpisode = [[selection objectForKey:@"episode"] integerValue];
-    [self.seasonsData setArray:[selection objectForKey:@"seasonsData"]];
-    self.currentStreams = [selection objectForKey:@"streams"];
-    self.currentSubtitles = [selection objectForKey:@"subtitles"];
-    return YES;
-}
-
-- (NSInteger)freeTranslatorIdExcluding:(NSInteger)excludedId
-{
-    NSInteger firstFreeId = 0;
-    for (NSDictionary *translator in self.translators) {
-        NSInteger translatorId = [[translator objectForKey:@"id"] integerValue];
-        if (translatorId == excludedId || [[translator objectForKey:@"premium"] boolValue]) continue;
-        if (translatorId == self.defaultTranslatorId) return translatorId;
-        if (firstFreeId == 0) firstFreeId = translatorId;
-    }
-    return firstFreeId;
-}
 
 - (void)handleStreamFailure:(NSError *)error
 {
     // Карточку уже закрыли: сообщение на другом экране только запутает
     if (!self.navigationController) return;
     
-    NSString *failedName = [self currentTranslatorName];
-    BOOL isPremium = [[[self translatorWithId:self.selectedTranslatorId] objectForKey:@"premium"] boolValue];
+    NSString *failedName = [self.selection translatorName];
+    BOOL isPremium = [self.selection isPremiumTranslator];
     BOOL serverHasNoStreams = (error == nil ||
                                ([error.domain isEqualToString:HRStreamResolverErrorDomain] &&
                                 (error.code == HRStreamResolverErrorNoStreams || error.code == HRStreamResolverErrorServerRefused)));
@@ -514,69 +339,25 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     }
     
     // 1. Озвучку только что выбрали: возвращаем прежнюю вместе с сезонами, серией и ссылками
-    if ([self restorePreviousSelection]) {
+    if ([self.selection restorePreviousSelection]) {
         [self updatePadPlayButtonTitle];
         [self.tableView reloadData];
-        [self showSimpleAlertTitle:title message:[NSString stringWithFormat:@"%@\n\nВозвращена озвучка «%@».", reason, [self currentTranslatorName]]];
-        if ([self.currentStreams count] == 0) {
+        [self showSimpleAlertTitle:title message:[NSString stringWithFormat:@"%@\n\nВозвращена озвучка «%@».", reason, [self.selection translatorName]]];
+        if ([self.selection.streams count] == 0) {
             [self requestVideoStreams];
         }
         return;
     }
     
     // 2. Недоступная озвучка пришла из истории: один раз пробуем обычную
-    if (serverHasNoStreams && self.canFallBackToFreeTranslator) {
-        self.canFallBackToFreeTranslator = NO;
-        NSInteger freeTranslatorId = [self freeTranslatorIdExcluding:self.selectedTranslatorId];
-        if (freeTranslatorId > 0) {
-            self.selectedTranslatorId = freeTranslatorId;
-            [self.seasonsData removeAllObjects];
-            [self.tableView reloadData];
-            [self showSimpleAlertTitle:title message:[NSString stringWithFormat:@"%@\n\nВыбрана озвучка «%@».", reason, [self currentTranslatorName]]];
-            [self requestVideoStreams];
-            return;
-        }
+    if (serverHasNoStreams && [self.selection fallBackToFreeTranslator]) {
+        [self.tableView reloadData];
+        [self showSimpleAlertTitle:title message:[NSString stringWithFormat:@"%@\n\nВыбрана озвучка «%@».", reason, [self.selection translatorName]]];
+        [self requestVideoStreams];
+        return;
     }
     
     [self showSimpleAlertTitle:title message:reason];
-}
-
-- (void)syncSelectedQualityWithAvailableStreams
-{
-    if (!self.currentStreams || [self.currentStreams count] == 0) return;
-    if ([self.currentStreams objectForKey:self.selectedQuality]) return;
-    
-    self.selectedQuality = [HRStreamResolver bestQualityKeyFromStreams:self.currentStreams preferredQuality:self.selectedQuality];
-}
-
-- (NSString *)bestStreamURLForCurrentSelection
-{
-    if (!self.currentStreams || [self.currentStreams count] == 0) return nil;
-    if (self.selectedQuality && [self.currentStreams objectForKey:self.selectedQuality]) {
-        return [self.currentStreams objectForKey:self.selectedQuality];
-    }
-    [self syncSelectedQualityWithAvailableStreams];
-    return [self.currentStreams objectForKey:self.selectedQuality];
-}
-
-- (NSString *)currentTranslatorName
-{
-    for (NSDictionary *t in self.translators) {
-        if ([[t objectForKey:@"id"] integerValue] == self.selectedTranslatorId) {
-            return [t objectForKey:@"name"];
-        }
-    }
-    return ([self.translators count] > 0) ? [[self.translators objectAtIndex:0] objectForKey:@"name"] : @"По умолчанию";
-}
-
-- (NSArray *)episodesForSelectedSeason
-{
-    for (NSDictionary *s in self.seasonsData) {
-        if ([[s objectForKey:@"id"] integerValue] == self.selectedSeason) {
-            return [s objectForKey:@"episodes"];
-        }
-    }
-    return @[];
 }
 
 #pragma mark - Маппинг секций и таблицы
@@ -585,13 +366,13 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 {
     BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
     if (isPad) {
-        if (self.isSeriesMovie) {
+        if (self.selection.isSeries) {
             return (HRDetailSectionType)section;
         } else {
             return (section == 0) ? HRDetailSectionTranslator : HRDetailSectionQuality;
         }
     } else {
-        if (self.isSeriesMovie) {
+        if (self.selection.isSeries) {
             return (HRDetailSectionType)section;
         } else {
             if (section == 0) return HRDetailSectionTranslator;
@@ -606,9 +387,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 {
     BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
     if (isPad) {
-        return self.isSeriesMovie ? 4 : 2;
+        return self.selection.isSeries ? 4 : 2;
     } else {
-        return self.isSeriesMovie ? 6 : 4;
+        return self.selection.isSeries ? 6 : 4;
     }
 }
 
@@ -672,19 +453,19 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         switch (type) {
             case HRDetailSectionTranslator:
                 cell.customTextLabel.text = @"Озвучка";
-                cell.customDetailLabel.text = [self currentTranslatorName];
+                cell.customDetailLabel.text = [self.selection translatorName];
                 break;
             case HRDetailSectionSeason:
                 cell.customTextLabel.text = @"Сезон";
-                cell.customDetailLabel.text = [NSString stringWithFormat:@"Сезон %ld", (long)self.selectedSeason];
+                cell.customDetailLabel.text = [NSString stringWithFormat:@"Сезон %ld", (long)self.selection.season];
                 break;
             case HRDetailSectionEpisode:
                 cell.customTextLabel.text = @"Серия";
-                cell.customDetailLabel.text = [NSString stringWithFormat:@"Серия %ld", (long)self.selectedEpisode];
+                cell.customDetailLabel.text = [NSString stringWithFormat:@"Серия %ld", (long)self.selection.episode];
                 break;
             case HRDetailSectionQuality:
                 cell.customTextLabel.text = @"Качество";
-                cell.customDetailLabel.text = self.selectedQuality ?: @"720p";
+                cell.customDetailLabel.text = self.selection.quality ?: @"720p";
                 break;
             default:
                 break;
@@ -734,7 +515,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         btnView.frame = CGRectMake(btnX, 0.0f, btnW, btnH);
         
         NSString *btnTitle = (type == HRDetailSectionPlay) ?
-        (([self.currentStreams count] > 0) ? @"Смотреть онлайн" : @"Загрузка потока...") :
+        (([self.selection.streams count] > 0) ? @"Смотреть онлайн" : @"Загрузка потока...") :
         @"Скачать / Плейлист M3U";
         
         CGSize titleSize = [btnTitle sizeWithFont:titleLbl.font];
@@ -800,9 +581,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 - (void)showTranslatorSelector
 {
-    if ([self.translators count] == 0) return;
+    if ([self.selection.translators count] == 0) return;
     NSMutableArray *names = [NSMutableArray array];
-    for (NSDictionary *t in self.translators) {
+    for (NSDictionary *t in self.selection.translators) {
         NSString *name = [t objectForKey:@"name"];
         if ([[t objectForKey:@"premium"] boolValue]) {
             name = [name stringByAppendingString:@" — Premium"];
@@ -814,9 +595,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 - (void)showSeasonSelector
 {
-    if ([self.seasonsData count] == 0) return;
+    if ([self.selection.seasonsData count] == 0) return;
     NSMutableArray *names = [NSMutableArray array];
-    for (NSDictionary *s in self.seasonsData) {
+    for (NSDictionary *s in self.selection.seasonsData) {
         [names addObject:[s objectForKey:@"title"]];
     }
     [self showSelectionSheetWithTitle:@"Сезон" items:names tag:HRActionSheetTagSeason];
@@ -824,7 +605,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 - (void)showEpisodeSelector
 {
-    NSArray *eps = [self episodesForSelectedSeason];
+    NSArray *eps = [self.selection episodesForSelectedSeason];
     if ([eps count] == 0) return;
     NSMutableArray *names = [NSMutableArray array];
     for (NSDictionary *ep in eps) {
@@ -833,34 +614,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     [self showSelectionSheetWithTitle:@"Серия" items:names tag:HRActionSheetTagEpisode];
 }
 
-- (NSArray *)availableQualityKeys
-{
-    NSMutableArray *qualities = [NSMutableArray array];
-    for (id key in [self.currentStreams allKeys]) {
-        if (![key isKindOfClass:[NSString class]]) continue;
-        NSString *quality = (NSString *)key;
-        NSString *lower = [quality lowercaseString];
-        if ([lower rangeOfString:@"1080p"].location != NSNotFound && [lower rangeOfString:@"ultra"].location != NSNotFound) {
-            continue;
-        }
-        [qualities addObject:quality];
-    }
-    
-    [qualities sortUsingComparator:^NSComparisonResult(id a, id b) {
-        NSString *qualityA = (NSString *)a;
-        NSString *qualityB = (NSString *)b;
-        NSInteger valueA = [qualityA integerValue];
-        NSInteger valueB = [qualityB integerValue];
-        if (valueA > valueB) return NSOrderedAscending;
-        if (valueA < valueB) return NSOrderedDescending;
-        return [qualityA compare:qualityB options:NSCaseInsensitiveSearch];
-    }];
-    return qualities;
-}
-
 - (void)showQualitySelector
 {
-    NSArray *qualities = [self availableQualityKeys];
+    NSArray *qualities = [self.selection availableQualities];
     if ([qualities count] == 0) return;
     [self showSelectionSheetWithTitle:@"Качество" items:qualities tag:HRActionSheetTagQuality];
 }
@@ -870,7 +626,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     NSArray *exportItems = nil;
     NSString *menuTitle = nil;
     
-    if (self.isSeriesMovie && [self.seasonsData count] > 0) {
+    if (self.selection.isSeries && [self.selection.seasonsData count] > 0) {
         menuTitle = @"Действия с видео и плейлистами";
         exportItems = @[
                         @"Скачать текущую серию",
@@ -892,55 +648,26 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 - (void)selectionSheet:(HRSelectionSheet *)sheet didSelectIndex:(NSInteger)index withTag:(NSInteger)tag
 {
-    if (tag == HRActionSheetTagTranslator) {
-        if (index >= 0 && index < [self.translators count]) {
-            NSDictionary *t = [self.translators objectAtIndex:index];
-            NSInteger newTranslatorId = [[t objectForKey:@"id"] integerValue];
-            if (newTranslatorId == self.selectedTranslatorId) return;
-            
-            [self rememberPreviousSelection];
-            self.selectedTranslatorId = newTranslatorId;
-            [self.seasonsData removeAllObjects];
-            self.currentStreams = nil;
-            self.currentSubtitles = nil;
-            [self updatePadPlayButtonTitle];
-            
-            [self.tableView reloadData];
-            [self requestVideoStreams];
-        }
-    }
-    else if (tag == HRActionSheetTagSeason) {
-        if (index < [self.seasonsData count]) {
-            NSDictionary *s = [self.seasonsData objectAtIndex:index];
-            self.selectedSeason = [[s objectForKey:@"id"] integerValue];
-            NSArray *eps = [s objectForKey:@"episodes"];
-            if ([eps count] > 0) {
-                self.selectedEpisode = [[[eps objectAtIndex:0] objectForKey:@"id"] integerValue];
-            }
-            [self clearStreamsOfPreviousSelection];
-            [self.tableView reloadData];
-            [self requestVideoStreams];
-        }
-    }
-    else if (tag == HRActionSheetTagEpisode) {
-        NSArray *eps = [self episodesForSelectedSeason];
-        if (index < [eps count]) {
-            NSDictionary *ep = [eps objectAtIndex:index];
-            self.selectedEpisode = [[ep objectForKey:@"id"] integerValue];
-            [self clearStreamsOfPreviousSelection];
-            [self.tableView reloadData];
-            [self requestVideoStreams];
-        }
+    if (tag == HRActionSheetTagTranslator || tag == HRActionSheetTagSeason || tag == HRActionSheetTagEpisode) {
+        BOOL changed = NO;
+        if (tag == HRActionSheetTagTranslator) changed = [self.selection selectTranslatorAtIndex:index];
+        if (tag == HRActionSheetTagSeason) changed = [self.selection selectSeasonAtIndex:index];
+        if (tag == HRActionSheetTagEpisode) changed = [self.selection selectEpisodeAtIndex:index];
+        if (!changed) return;
+        
+        [self updatePadPlayButtonTitle];
+        [self.tableView reloadData];
+        [self requestVideoStreams];
     }
     else if (tag == HRActionSheetTagQuality) {
-        NSArray *qualities = [self availableQualityKeys];
+        NSArray *qualities = [self.selection availableQualities];
         if (index >= 0 && index < [qualities count]) {
-            self.selectedQuality = [qualities objectAtIndex:index];
+            self.selection.quality = [qualities objectAtIndex:index];
             [self.tableView reloadData];
         }
     }
     else if (tag == HRActionSheetTagExport) {
-        if (self.isSeriesMovie && [self.seasonsData count] > 0) {
+        if (self.selection.isSeries && [self.selection.seasonsData count] > 0) {
             switch (index) {
                 case 0: [self downloadCurrentVideo]; break;
                 case 1: [self downloadEntireSeason]; break;
@@ -962,7 +689,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 - (void)playCurrentVideoInPlayer
 {
-    NSString *streamURL = [self bestStreamURLForCurrentSelection];
+    NSString *streamURL = [self.selection bestStreamURL];
     if (!streamURL || [streamURL length] == 0) {
         [self requestVideoStreams];
         [self showSimpleAlertTitle:@"Подождите" message:@"Запрашиваем прямую ссылку у сервера..."];
@@ -988,8 +715,8 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     }
     
     HRGestureMoviePlayerViewController *playerVC = [[HRGestureMoviePlayerViewController alloc] initWithContentURL:videoURL];
-    playerVC.movieTitle = self.isSeriesMovie ?
-    [NSString stringWithFormat:@"%@ — S%02ldE%02ld", self.movie.title, (long)self.selectedSeason, (long)self.selectedEpisode] :
+    playerVC.movieTitle = self.selection.isSeries ?
+    [NSString stringWithFormat:@"%@ — S%02ldE%02ld", self.movie.title, (long)self.selection.season, (long)self.selection.episode] :
     (self.movie.title ?: @"Видео");
     playerVC.delegate = self;
     
@@ -999,22 +726,22 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 - (void)downloadCurrentVideo
 {
-    NSString *streamURL = [self bestStreamURLForCurrentSelection];
+    NSString *streamURL = [self.selection bestStreamURL];
     if (!streamURL || [streamURL length] == 0) {
         [self showSimpleAlertTitle:@"Ошибка" message:@"Прямая ссылка еще не получена."];
         return;
     }
     
     NSString *taskTitle = self.movie.title ?: @"Видео";
-    NSString *subTitle = self.isSeriesMovie ? [NSString stringWithFormat:@"Сезон %ld, Серия %ld (%@)", (long)self.selectedSeason, (long)self.selectedEpisode, self.selectedQuality] : [NSString stringWithFormat:@"Фильм (%@)", self.selectedQuality];
-    NSString *taskId = self.isSeriesMovie ? [NSString stringWithFormat:@"%@_s%ld_e%ld", self.movie.movieId, (long)self.selectedSeason, (long)self.selectedEpisode] : [NSString stringWithFormat:@"%@_movie", self.movie.movieId];
+    NSString *subTitle = self.selection.isSeries ? [NSString stringWithFormat:@"Сезон %ld, Серия %ld (%@)", (long)self.selection.season, (long)self.selection.episode, self.selection.quality] : [NSString stringWithFormat:@"Фильм (%@)", self.selection.quality];
+    NSString *taskId = self.selection.isSeries ? [NSString stringWithFormat:@"%@_s%ld_e%ld", self.movie.movieId, (long)self.selection.season, (long)self.selection.episode] : [NSString stringWithFormat:@"%@_movie", self.movie.movieId];
     
     [[HRDownloadManager sharedManager] downloadMovieTitle:taskTitle
                                                  subtitle:subTitle
                                                 urlString:streamURL
                                                    taskId:taskId
-                                             translatorId:self.selectedTranslatorId
-                                                  quality:self.selectedQuality];
+                                             translatorId:self.selection.translatorId
+                                                  quality:self.selection.quality];
     
     [self showSimpleAlertTitle:@"Загрузка началась" message:@"Значок загрузок на главной стал зелёным. Загрузка продолжится в фоне."];
 }
@@ -1031,13 +758,13 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 - (void)shareCurrentVideoM3U
 {
-    NSString *streamURL = [self bestStreamURLForCurrentSelection];
+    NSString *streamURL = [self.selection bestStreamURL];
     if (![streamURL length]) {
         [self showSimpleAlertTitle:@"Ошибка" message:@"Прямая ссылка на видео еще не получена."];
         return;
     }
     
-    NSString *title = self.isSeriesMovie ? [NSString stringWithFormat:@"%@ - S%02ldE%02ld", self.movie.title, (long)self.selectedSeason, (long)self.selectedEpisode] : (self.movie.title ?: @"Видео");
+    NSString *title = self.selection.isSeries ? [NSString stringWithFormat:@"%@ - S%02ldE%02ld", self.movie.title, (long)self.selection.season, (long)self.selection.episode] : (self.movie.title ?: @"Видео");
     NSString *content = [HRM3UExporter playlistContentForSingleVideoTitle:title urlString:streamURL];
     
     __weak typeof(self) weakSelf = self;
@@ -1053,16 +780,16 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 - (void)shareEntireSeasonM3U
 {
     [self.spinner startAnimating];
-    NSArray *episodesList = [self episodesForSelectedSeason];
+    NSArray *episodesList = [self.selection episodesForSelectedSeason];
     // Пока идёт запрос, в карточке могут выбрать другой сезон
-    NSInteger season = self.selectedSeason;
+    NSInteger season = self.selection.season;
     
     __weak typeof(self) weakSelf = self;
     [HRStreamResolver fetchSeasonEpisodeStreamsForMovieId:self.movie.movieId
-                                             translatorId:self.selectedTranslatorId
+                                             translatorId:self.selection.translatorId
                                                    season:season
                                              episodesList:episodesList
-                                         preferredQuality:self.selectedQuality
+                                         preferredQuality:self.selection.quality
                                                completion:^(NSArray *resolvedEpisodes) {
                                                    [weakSelf.spinner stopAnimating];
                                                    if (![resolvedEpisodes count]) {
@@ -1128,11 +855,11 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 - (void)downloadEntireSeason
 {
     [self.spinner startAnimating];
-    NSArray *episodesList = [self episodesForSelectedSeason];
+    NSArray *episodesList = [self.selection episodesForSelectedSeason];
     // Пока идёт запрос, в карточке могут выбрать другой сезон, озвучку или качество
-    NSInteger season = self.selectedSeason;
-    NSInteger translatorId = self.selectedTranslatorId;
-    NSString *quality = self.selectedQuality;
+    NSInteger season = self.selection.season;
+    NSInteger translatorId = self.selection.translatorId;
+    NSString *quality = self.selection.quality;
     
     [HRStreamResolver fetchSeasonEpisodeStreamsForMovieId:self.movie.movieId
                                              translatorId:translatorId
@@ -1193,47 +920,15 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     return [self switchToEpisodeOffset:-1 inPlayer:player];
 }
 
-- (NSInteger)indexOfItemWithId:(NSInteger)itemId inArray:(NSArray *)items
-{
-    for (NSInteger i = 0; i < (NSInteger)[items count]; i++) {
-        if ([[[items objectAtIndex:i] objectForKey:@"id"] integerValue] == itemId) return i;
-    }
-    return -1;
-}
-
 - (BOOL)switchToEpisodeOffset:(NSInteger)offset inPlayer:(HRGestureMoviePlayerViewController *)player
 {
-    if (!self.isSeriesMovie) return NO;
-    
     // При быстрых нажатиях считаем от серии, которая уже загружается
-    NSInteger season = self.hasPendingEpisode ? self.pendingSeason : self.selectedSeason;
-    NSInteger episode = self.hasPendingEpisode ? self.pendingEpisode : self.selectedEpisode;
+    NSInteger season = self.hasPendingEpisode ? self.pendingSeason : self.selection.season;
+    NSInteger episode = self.hasPendingEpisode ? self.pendingEpisode : self.selection.episode;
     
-    NSInteger seasonIndex = [self indexOfItemWithId:season inArray:self.seasonsData];
-    if (seasonIndex == -1) return NO;
+    if (![self.selection findEpisodeWithOffset:offset fromSeason:season episode:episode targetSeason:&season targetEpisode:&episode]) return NO;
     
-    NSArray *episodes = [[self.seasonsData objectAtIndex:seasonIndex] objectForKey:@"episodes"];
-    NSInteger episodeIndex = [self indexOfItemWithId:episode inArray:episodes];
-    if (episodeIndex == -1) return NO;
-    
-    NSDictionary *targetEpisode = nil;
-    NSInteger targetIndex = episodeIndex + offset;
-    if (targetIndex >= 0 && targetIndex < (NSInteger)[episodes count]) {
-        targetEpisode = [episodes objectAtIndex:targetIndex];
-    } else {
-        // Серии сезона закончились: первая серия следующего сезона или последняя предыдущего
-        NSInteger targetSeasonIndex = seasonIndex + offset;
-        if (targetSeasonIndex < 0 || targetSeasonIndex >= (NSInteger)[self.seasonsData count]) return NO;
-        
-        NSDictionary *targetSeason = [self.seasonsData objectAtIndex:targetSeasonIndex];
-        NSArray *targetEpisodes = [targetSeason objectForKey:@"episodes"];
-        if ([targetEpisodes count] == 0) return NO;
-        
-        season = [[targetSeason objectForKey:@"id"] integerValue];
-        targetEpisode = (offset > 0) ? [targetEpisodes objectAtIndex:0] : [targetEpisodes lastObject];
-    }
-    
-    [self loadSeason:season episode:[[targetEpisode objectForKey:@"id"] integerValue] inPlayer:player];
+    [self loadSeason:season episode:episode inPlayer:player];
     return YES;
 }
 
@@ -1252,7 +947,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     
     __weak typeof(self) weakSelf = self;
     [HRStreamResolver fetchStreamsForMovieId:self.movie.movieId
-                                translatorId:self.selectedTranslatorId
+                                translatorId:self.selection.translatorId
                                       season:season
                                      episode:episode
                                     isSeries:YES
@@ -1266,7 +961,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                       // Плеер закрыли, не дождавшись ответа
                                       if (!player.presentingViewController) return;
                                       
-                                      NSString *quality = [HRStreamResolver bestQualityKeyFromStreams:streams preferredQuality:strongSelf.selectedQuality];
+                                      NSString *quality = [HRStreamResolver bestQualityKeyFromStreams:streams preferredQuality:strongSelf.selection.quality];
                                       NSString *cleanURL = quality ? [streams objectForKey:quality] : nil;
                                       cleanURL = [cleanURL stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
                                       cleanURL = [cleanURL stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
@@ -1280,11 +975,11 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                           return;
                                       }
                                       
-                                      strongSelf.selectedSeason = season;
-                                      strongSelf.selectedEpisode = episode;
-                                      strongSelf.selectedQuality = quality;
-                                      strongSelf.currentStreams = streams;
-                                      strongSelf.currentSubtitles = subtitles;
+                                      strongSelf.selection.season = season;
+                                      strongSelf.selection.episode = episode;
+                                      strongSelf.selection.quality = quality;
+                                      strongSelf.selection.streams = streams;
+                                      strongSelf.selection.subtitles = subtitles;
                                       [strongSelf saveCurrentHistory];
                                       [strongSelf updatePadPlayButtonTitle];
                                       [strongSelf.tableView reloadData];
