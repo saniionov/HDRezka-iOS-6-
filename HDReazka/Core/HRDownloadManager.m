@@ -471,6 +471,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
 // Ошибка на загрузку видео не влияет
 - (void)downloadSubtitlesForTask:(HRDownloadTask *)task
 {
+    if (![[NSUserDefaults standardUserDefaults] boolForKey:kHRDownloadSubtitlesKey]) return;
     if ([task.subtitlesURLString length] == 0) return;
     if ([[NSFileManager defaultManager] fileExistsAtPath:[task subtitlesFilePath]]) return;
     

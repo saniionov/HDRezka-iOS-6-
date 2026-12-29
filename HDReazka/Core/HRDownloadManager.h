@@ -4,6 +4,9 @@
 #define kHRDownloadProgressNotification @"kHRDownloadProgressNotification"
 #define kHRDownloadFinishedNotification @"kHRDownloadFinishedNotification"
 
+// Настройка «Скачивать субтитры», по умолчанию выключена. С кнопкой «СУБ» в плеере не связана
+#define kHRDownloadSubtitlesKey @"HR_DOWNLOAD_SUBTITLES"
+
 typedef NS_ENUM(NSInteger, HRDownloadIndicatorState) {
     HRDownloadIndicatorStateIdle = 0,       // Серый (нет активных закачек и ошибок)
     HRDownloadIndicatorStateDownloading = 1, // Зелёный (идёт скачивание)
@@ -18,7 +21,8 @@ typedef NS_ENUM(NSInteger, HRDownloadIndicatorState) {
 @property (nonatomic, assign, readonly) HRDownloadIndicatorState indicatorState;
 
 // Добавление задачи на скачивание. subtitles — строка с субтитрами из ответа сайта.
-// Если видео уже скачано, докачиваются только недостающие субтитры
+// Если видео уже скачано, докачиваются только недостающие субтитры.
+// Субтитры скачиваются, если это включено в настройках
 - (void)downloadMovieTitle:(NSString *)title
                   subtitle:(NSString *)subtitle
                  urlString:(NSString *)urlString

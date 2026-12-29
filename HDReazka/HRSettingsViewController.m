@@ -1,4 +1,5 @@
 #import "HRSettingsViewController.h"
+#import "HRDownloadManager.h"
 #import "HRHTTPClient.h"
 #import "HRApplicationReset.h"
 #import "HRPublicAuthViewController.h"
@@ -27,6 +28,7 @@ typedef NS_ENUM(NSInteger, HRSettingsSection) {
 @property (nonatomic, strong) UISwitch *anubisSolverSwitch;
 @property (nonatomic, strong) UISwitch *autoPlaySwitch;
 @property (nonatomic, strong) UISwitch *backgroundDownloadSwitch;
+@property (nonatomic, strong) UISwitch *downloadSubtitlesSwitch;
 @property (nonatomic, strong) UITextField *domainField;
 @property (nonatomic, strong) UITextField *loginField;
 @property (nonatomic, strong) UITextField *passwordField;
@@ -143,6 +145,11 @@ typedef NS_ENUM(NSInteger, HRSettingsSection) {
     self.backgroundDownloadSwitch.on = [[NSUserDefaults standardUserDefaults] boolForKey:@"HR_BACKGROUND_AUDIO_ENABLED"];
     self.backgroundDownloadSwitch.onTintColor = [UIColor colorWithRed:0.62 green:0.08 blue:0.08 alpha:1.0];
     [self.backgroundDownloadSwitch addTarget:self action:@selector(backgroundDownloadSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+    
+    self.downloadSubtitlesSwitch = [[UISwitch alloc] init];
+    self.downloadSubtitlesSwitch.on = [[NSUserDefaults standardUserDefaults] boolForKey:kHRDownloadSubtitlesKey];
+    self.downloadSubtitlesSwitch.onTintColor = [UIColor colorWithRed:0.62 green:0.08 blue:0.08 alpha:1.0];
+    [self.downloadSubtitlesSwitch addTarget:self action:@selector(downloadSubtitlesSwitchChanged:) forControlEvents:UIControlEventValueChanged];
 }
 
 - (void)viewWillAppear:(BOOL)animated
@@ -175,6 +182,12 @@ typedef NS_ENUM(NSInteger, HRSettingsSection) {
 - (void)autoPlaySwitchChanged:(UISwitch *)sender
 {
     [[NSUserDefaults standardUserDefaults] setBool:sender.isOn forKey:@"HR_AUTOPLAY_NEXT_EPISODE"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (void)downloadSubtitlesSwitchChanged:(UISwitch *)sender
+{
+    [[NSUserDefaults standardUserDefaults] setBool:sender.isOn forKey:kHRDownloadSubtitlesKey];
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
@@ -223,7 +236,7 @@ typedef NS_ENUM(NSInteger, HRSettingsSection) {
         case HRSettingsSectionDefaultQuality:
             return [self.qualities count];
         case HRSettingsSectionPlayback:
-            return 2;
+            return 3;
         case HRSettingsSectionAbout:
             return 1;
         case HRSettingsSectionReset:
@@ -318,6 +331,8 @@ typedef NS_ENUM(NSInteger, HRSettingsSection) {
                 [sCell attachSwitch:self.autoPlaySwitch title:@"Автопереключение серий"];
             } else if (indexPath.row == 1) {
                 [sCell attachSwitch:self.backgroundDownloadSwitch title:@"Загрузка в фоне"];
+            } else {
+                [sCell attachSwitch:self.downloadSubtitlesSwitch title:@"Скачивать субтитры"];
             }
         }
         return sCell;
@@ -718,6 +733,7 @@ typedef NS_ENUM(NSInteger, HRSettingsSection) {
         self.anubisSolverSwitch.on = YES;
         self.autoPlaySwitch.on = NO;
         self.backgroundDownloadSwitch.on = NO;
+        self.downloadSubtitlesSwitch.on = NO;
         [self.tableView reloadData];
         
         [self showAlertTitle:@"Сброс завершён"
