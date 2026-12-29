@@ -1,5 +1,9 @@
 #import "HRM3UExporter.h"
 
+// Собственный тип плейлиста, объявлен в Info.plist (UTExportedTypeDeclarations).
+// Он наследует и текст, и видео, поэтому в «Открыть в…» попадают и плееры, и iFile, Telegram, редакторы
+static NSString * const kHRPlaylistUTI = @"contora.hdrezka.m3u-playlist";
+
 @interface HRM3UExporter ()
 @property (nonatomic, strong) UIDocumentInteractionController *documentInteractionController;
 @end
@@ -44,7 +48,7 @@
 
 - (void)presentOpenInMenuWithContent:(NSString *)content
                        suggestedName:(NSString *)suggestedName
-                                mode:(HRM3UOpenMode)mode
+                            fromRect:(CGRect)rect
                               inView:(UIView *)view
                         errorHandler:(void (^)(NSString *errorTitle, NSString *errorMessage))errorHandler
 {
@@ -77,37 +81,45 @@
     self.documentInteractionController = [UIDocumentInteractionController interactionControllerWithURL:fileURL];
     self.documentInteractionController.delegate = self;
     
-    // Диагностика: если видеоплеер объявил свой тип для .m3u, здесь будет его UTI
-    NSLog(@"[HRM3UExporter] Системный UTI для .m3u: %@, режим: %@",
-          self.documentInteractionController.UTI,
-          (mode == HRM3UOpenModeTextFile) ? @"текстовый файл" : @"плеер");
-    
-    if (mode == HRM3UOpenModeTextFile) {
-        // Содержимое файла то же, но iOS подбирает приложения как для обычного текста
-        self.documentInteractionController.UTI = @"public.plain-text";
-    }
+    NSString *systemUTI = self.documentInteractionController.UTI;
+    self.documentInteractionController.UTI = kHRPlaylistUTI;
     
     // Небольшая центральная область-якорь предотвращает ошибки позиционирования UIPopoverController на iPad
-    CGRect bounds = view.bounds;
-    CGRect anchorRect = CGRectMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds), 1.0f, 1.0f);
+    CGRect anchorRect = CGRectMake(CGRectGetMidX(rect), CGRectGetMidY(rect), 1.0f, 1.0f);
     
-    BOOL shown = NO;
-    if (mode == HRM3UOpenModeTextFile) {
-        // Меню действий, в отличие от «Открыть в…», содержит ещё почту и копирование
-        shown = [self.documentInteractionController presentOptionsMenuFromRect:anchorRect
+    BOOL shown = [self.documentInteractionController presentOpenInMenuFromRect:anchorRect
                                                                         inView:view
                                                                       animated:YES];
-    } else {
+    BOOL shownWithSystemUTI = NO;
+    if (!shown && [systemUTI length] > 0) {
+        // Запасной вариант: тип, который определила сама iOS
+        self.documentInteractionController.UTI = systemUTI;
         shown = [self.documentInteractionController presentOpenInMenuFromRect:anchorRect
                                                                        inView:view
                                                                      animated:YES];
+        shownWithSystemUTI = shown;
     }
-    NSLog(@"[HRM3UExporter] Меню показано: %@", shown ? @"да" : @"нет");
+    
+    NSLog(@"[HRM3UExporter] iOS %@, системный тип .m3u: %@, меню: %@",
+          [[UIDevice currentDevice] systemVersion], systemUTI,
+          shown ? (shownWithSystemUTI ? @"показано с системным типом" : @"показано с общим типом") : @"не показано");
     
     if (!shown && errorHandler) {
         errorHandler(@"Нет подходящего приложения",
-                     @"iOS не нашла приложение, которое может принять этот плейлист. Попробуйте другой пункт меню: «в плеере» или «как файл».");
+                     @"iOS не нашла приложение, зарегистрированное для открытия файла M3U. Проверь, поддерживает ли установленный плеер импорт M3U-файлов через меню «Открыть в…». Файл плейлиста создан во временной папке приложения.");
     }
+}
+
+#pragma mark - UIDocumentInteractionControllerDelegate
+
+- (void)documentInteractionController:(UIDocumentInteractionController *)controller willBeginSendingToApplication:(NSString *)application
+{
+    NSLog(@"[HRM3UExporter] Передача начата: %@", application);
+}
+
+- (void)documentInteractionController:(UIDocumentInteractionController *)controller didEndSendingToApplication:(NSString *)application
+{
+    NSLog(@"[HRM3UExporter] Передача завершена: %@", application);
 }
 
 @end

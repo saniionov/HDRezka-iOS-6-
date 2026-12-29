@@ -38,6 +38,28 @@
         <string>????</string>
         <key>CFBundleVersion</key>
         <string>1.0</string>
+        <key>UTExportedTypeDeclarations</key>
+        <array>
+            <dict>
+                <key>UTTypeIdentifier</key>
+                <string>contora.hdrezka.m3u-playlist</string>
+                <key>UTTypeDescription</key>
+                <string>Плейлист M3U</string>
+                <key>UTTypeConformsTo</key>
+                <array>
+                    <string>public.plain-text</string>
+                    <string>public.text</string>
+                    <string>public.data</string>
+                    <string>public.content</string>
+                    <string>public.m3u-playlist</string>
+                    <string>public.playlist</string>
+                    <string>public.movie</string>
+                    <string>public.video</string>
+                    <string>public.audio</string>
+                    <string>public.audiovisual-content</string>
+                </array>
+            </dict>
+        </array>
         <key>LSRequiresIPhoneOS</key>
         <true/>
         <key>UIRequiredDeviceCapabilities</key>
