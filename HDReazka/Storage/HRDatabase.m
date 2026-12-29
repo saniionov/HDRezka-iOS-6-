@@ -5,6 +5,20 @@
 @property (nonatomic, assign) sqlite3 *db;
 @end
 
+// Старые версии дописывали в info метку "[S:1 E:2] " при каждом сохранении, и метки копились
+static NSString *HRInfoWithoutProgressMarkers(NSString *info)
+{
+    if ([info length] == 0) return @"";
+    
+    static NSRegularExpression *markerRegex = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        markerRegex = [NSRegularExpression regularExpressionWithPattern:@"\\[S:[^\\]]*E:[^\\]]*\\]\\s*" options:0 error:nil];
+    });
+    NSString *clean = [markerRegex stringByReplacingMatchesInString:info options:0 range:NSMakeRange(0, [info length]) withTemplate:@""];
+    return [clean stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
 @implementation HRDatabase
 
 + (instancetype)sharedDatabase
@@ -129,9 +143,7 @@
         sqlite3_finalize(pStmt);
     }
     
-    NSString *cleanInfo = movie.info ?: @"";
-    NSString *progressPrefix = isSeries ? [NSString stringWithFormat:@"[S:%@ E:%@] ", sStr, eStr] : @"";
-    NSString *fullDisplayInfo = [NSString stringWithFormat:@"%@%@", progressPrefix, cleanInfo];
+    NSString *cleanInfo = HRInfoWithoutProgressMarkers(movie.info);
     
     const char *query = "INSERT OR REPLACE INTO favorites (movieId, title, detailURLString, posterURLString, info, isSeries, season, episode, translatorId) "
     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);";
@@ -143,7 +155,7 @@
         sqlite3_bind_text(stmt, 2, [movie.title UTF8String] ?: "", -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 3, [movie.detailURLString UTF8String] ?: "", -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 4, [posterToSave UTF8String], -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 5, [fullDisplayInfo UTF8String], -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 5, [cleanInfo UTF8String], -1, SQLITE_TRANSIENT);
         sqlite3_bind_int(stmt, 6, isSeries ? 1 : 0);
         sqlite3_bind_text(stmt, 7, [sStr UTF8String], -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 8, [eStr UTF8String], -1, SQLITE_TRANSIENT);
@@ -218,7 +230,7 @@
             if (t) movie.title = [NSString stringWithUTF8String:t];
             if (u) movie.detailURLString = [NSString stringWithUTF8String:u];
             if (p) movie.posterURLString = [NSString stringWithUTF8String:p];
-            if (inf) movie.info = [NSString stringWithUTF8String:inf];
+            if (inf) movie.info = HRInfoWithoutProgressMarkers([NSString stringWithUTF8String:inf]);
             movie.isSeries = (isSer == 1);
             
             NSString *sVal = s ? [NSString stringWithUTF8String:s] : (movie.isSeries ? @"1" : @"0");
@@ -265,9 +277,7 @@
         sqlite3_finalize(pStmt);
     }
     
-    NSString *cleanInfo = movie.info ?: @"";
-    NSString *progressPrefix = isSeries ? [NSString stringWithFormat:@"[S:%@ E:%@] ", sStr, eStr] : @"";
-    NSString *fullDisplayInfo = [NSString stringWithFormat:@"%@%@", progressPrefix, cleanInfo];
+    NSString *cleanInfo = HRInfoWithoutProgressMarkers(movie.info);
     
     long long now = (long long)[[NSDate date] timeIntervalSince1970];
     
@@ -281,7 +291,7 @@
         sqlite3_bind_text(stmt, 2, [movie.title UTF8String] ?: "", -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 3, [movie.detailURLString UTF8String] ?: "", -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 4, [posterToSave UTF8String], -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 5, [fullDisplayInfo UTF8String], -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 5, [cleanInfo UTF8String], -1, SQLITE_TRANSIENT);
         sqlite3_bind_int(stmt, 6, isSeries ? 1 : 0);
         sqlite3_bind_text(stmt, 7, [sStr UTF8String], -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 8, [eStr UTF8String], -1, SQLITE_TRANSIENT);
@@ -302,7 +312,7 @@
             sqlite3_bind_text(favStmt, 1, [sStr UTF8String], -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(favStmt, 2, [eStr UTF8String], -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(favStmt, 3, [tStr UTF8String], -1, SQLITE_TRANSIENT);
-            sqlite3_bind_text(favStmt, 4, [fullDisplayInfo UTF8String], -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(favStmt, 4, [cleanInfo UTF8String], -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(favStmt, 5, [posterToSave UTF8String], -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(favStmt, 6, [posterToSave UTF8String], -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(favStmt, 7, [movie.movieId UTF8String], -1, SQLITE_TRANSIENT);
@@ -337,7 +347,7 @@
             if (t) movie.title = [NSString stringWithUTF8String:t];
             if (u) movie.detailURLString = [NSString stringWithUTF8String:u];
             if (p) movie.posterURLString = [NSString stringWithUTF8String:p];
-            if (inf) movie.info = [NSString stringWithUTF8String:inf];
+            if (inf) movie.info = HRInfoWithoutProgressMarkers([NSString stringWithUTF8String:inf]);
             movie.isSeries = (isSer == 1);
             
             NSString *sVal = s ? [NSString stringWithUTF8String:s] : (movie.isSeries ? @"1" : @"0");

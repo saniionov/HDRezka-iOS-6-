@@ -14,4 +14,7 @@
 
 - (void)configureWithMovie:(HRMovie *)movie;
 
+// Загружает постер и показывает его, только если ячейка всё ещё относится к этому фильму
+- (void)loadPosterForMovie:(HRMovie *)movie;
+
 @end

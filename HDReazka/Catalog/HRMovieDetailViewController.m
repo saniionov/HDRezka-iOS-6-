@@ -260,6 +260,12 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 // Последний рабочий выбор: к нему возвращаемся, если новая озвучка не дала ссылок
 @property (nonatomic, strong) NSDictionary *previousSelection;
 @property (nonatomic, assign) NSInteger defaultTranslatorId;
+
+// Серия, которую плеер запросил, но ссылка на неё ещё не пришла
+@property (nonatomic, assign) BOOL hasPendingEpisode;
+@property (nonatomic, assign) NSInteger pendingSeason;
+@property (nonatomic, assign) NSInteger pendingEpisode;
+
 // Разрешает один раз сменить недоступную озвучку из истории на обычную
 @property (nonatomic, assign) BOOL canFallBackToFreeTranslator;
 
@@ -799,6 +805,14 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
                                   }];
 }
 
+// Ссылки прежней серии нельзя запускать под именем новой
+- (void)clearStreamsOfPreviousSelection
+{
+    self.currentStreams = nil;
+    self.currentSubtitles = nil;
+    [self updatePadPlayButtonTitle];
+}
+
 #pragma mark - Недоступная озвучка
 
 - (NSDictionary *)translatorWithId:(NSInteger)translatorId
@@ -1276,6 +1290,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
             if ([eps count] > 0) {
                 self.selectedEpisode = [[[eps objectAtIndex:0] objectForKey:@"id"] integerValue];
             }
+            [self clearStreamsOfPreviousSelection];
             [self.tableView reloadData];
             [self requestVideoStreams];
         }
@@ -1285,6 +1300,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         if (index < [eps count]) {
             NSDictionary *ep = [eps objectAtIndex:index];
             self.selectedEpisode = [[ep objectForKey:@"id"] integerValue];
+            [self clearStreamsOfPreviousSelection];
             [self.tableView reloadData];
             [self requestVideoStreams];
         }
@@ -1324,6 +1340,12 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         [self requestVideoStreams];
         [self showSimpleAlertTitle:@"Подождите" message:@"Запрашиваем прямую ссылку у сервера..."];
         return;
+    }
+    
+    if (self.hasPendingEpisode) {
+        // Ответ для прошлого, уже закрытого плеера больше не нужен
+        self.hasPendingEpisode = NO;
+        self.streamRequestGeneration++;
     }
     
     [self saveCurrentHistory];
@@ -1484,115 +1506,114 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 #pragma mark - HRGestureMoviePlayerDelegate
 
-- (void)moviePlayerDidRequestNextTrack:(HRGestureMoviePlayerViewController *)player
+- (BOOL)moviePlayerDidRequestNextTrack:(HRGestureMoviePlayerViewController *)player
 {
-    if (!self.isSeriesMovie) return;
-    [self switchToEpisodeOffset:1 inPlayer:player];
+    return [self switchToEpisodeOffset:1 inPlayer:player];
 }
 
-- (void)moviePlayerDidRequestPreviousTrack:(HRGestureMoviePlayerViewController *)player
+- (BOOL)moviePlayerDidRequestPreviousTrack:(HRGestureMoviePlayerViewController *)player
 {
-    if (!self.isSeriesMovie) return;
-    [self switchToEpisodeOffset:-1 inPlayer:player];
+    return [self switchToEpisodeOffset:-1 inPlayer:player];
 }
 
-- (void)switchToEpisodeOffset:(NSInteger)offset inPlayer:(HRGestureMoviePlayerViewController *)player
+- (NSInteger)indexOfItemWithId:(NSInteger)itemId inArray:(NSArray *)items
 {
-    NSArray *episodes = [self episodesForSelectedSeason];
-    if ([episodes count] == 0) return;
-    
-    NSInteger currentIndex = -1;
-    for (NSInteger i = 0; i < [episodes count]; i++) {
-        NSDictionary *ep = [episodes objectAtIndex:i];
-        if ([[ep objectForKey:@"id"] integerValue] == self.selectedEpisode) {
-            currentIndex = i;
-            break;
-        }
+    for (NSInteger i = 0; i < (NSInteger)[items count]; i++) {
+        if ([[[items objectAtIndex:i] objectForKey:@"id"] integerValue] == itemId) return i;
     }
-    if (currentIndex == -1) return;
+    return -1;
+}
+
+- (BOOL)switchToEpisodeOffset:(NSInteger)offset inPlayer:(HRGestureMoviePlayerViewController *)player
+{
+    if (!self.isSeriesMovie) return NO;
     
-    NSInteger targetIndex = currentIndex + offset;
-    if (targetIndex >= 0 && targetIndex < [episodes count]) {
-        self.selectedEpisode = [[[episodes objectAtIndex:targetIndex] objectForKey:@"id"] integerValue];
-        [self loadAndPlayNewEpisodeInPlayer:player];
+    // При быстрых нажатиях считаем от серии, которая уже загружается
+    NSInteger season = self.hasPendingEpisode ? self.pendingSeason : self.selectedSeason;
+    NSInteger episode = self.hasPendingEpisode ? self.pendingEpisode : self.selectedEpisode;
+    
+    NSInteger seasonIndex = [self indexOfItemWithId:season inArray:self.seasonsData];
+    if (seasonIndex == -1) return NO;
+    
+    NSArray *episodes = [[self.seasonsData objectAtIndex:seasonIndex] objectForKey:@"episodes"];
+    NSInteger episodeIndex = [self indexOfItemWithId:episode inArray:episodes];
+    if (episodeIndex == -1) return NO;
+    
+    NSDictionary *targetEpisode = nil;
+    NSInteger targetIndex = episodeIndex + offset;
+    if (targetIndex >= 0 && targetIndex < (NSInteger)[episodes count]) {
+        targetEpisode = [episodes objectAtIndex:targetIndex];
     } else {
-        NSInteger currentSeasonIndex = -1;
-        for (NSInteger i = 0; i < [self.seasonsData count]; i++) {
-            NSDictionary *s = [self.seasonsData objectAtIndex:i];
-            if ([[s objectForKey:@"id"] integerValue] == self.selectedSeason) {
-                currentSeasonIndex = i;
-                break;
-            }
-        }
+        // Серии сезона закончились: первая серия следующего сезона или последняя предыдущего
+        NSInteger targetSeasonIndex = seasonIndex + offset;
+        if (targetSeasonIndex < 0 || targetSeasonIndex >= (NSInteger)[self.seasonsData count]) return NO;
         
-        if (currentSeasonIndex != -1) {
-            NSInteger targetSeasonIndex = currentSeasonIndex + offset;
-            if (targetSeasonIndex >= 0 && targetSeasonIndex < [self.seasonsData count]) {
-                NSDictionary *targetSeason = [self.seasonsData objectAtIndex:targetSeasonIndex];
-                self.selectedSeason = [[targetSeason objectForKey:@"id"] integerValue];
-                NSArray *targetEpisodes = [targetSeason objectForKey:@"episodes"];
-                if ([targetEpisodes count] > 0) {
-                    if (offset > 0) {
-                        self.selectedEpisode = [[[targetEpisodes objectAtIndex:0] objectForKey:@"id"] integerValue];
-                    } else {
-                        self.selectedEpisode = [[[targetEpisodes lastObject] objectForKey:@"id"] integerValue];
-                    }
-                    [self loadAndPlayNewEpisodeInPlayer:player];
-                }
-            }
-        }
+        NSDictionary *targetSeason = [self.seasonsData objectAtIndex:targetSeasonIndex];
+        NSArray *targetEpisodes = [targetSeason objectForKey:@"episodes"];
+        if ([targetEpisodes count] == 0) return NO;
+        
+        season = [[targetSeason objectForKey:@"id"] integerValue];
+        targetEpisode = (offset > 0) ? [targetEpisodes objectAtIndex:0] : [targetEpisodes lastObject];
     }
+    
+    [self loadSeason:season episode:[[targetEpisode objectForKey:@"id"] integerValue] inPlayer:player];
+    return YES;
 }
 
-- (void)loadAndPlayNewEpisodeInPlayer:(HRGestureMoviePlayerViewController *)player
+- (void)loadSeason:(NSInteger)season episode:(NSInteger)episode inPlayer:(HRGestureMoviePlayerViewController *)player
 {
-    [self saveCurrentHistory];
-    [self.tableView reloadData];
+    // Выбор в карточке и история меняются только после получения ссылки
+    self.hasPendingEpisode = YES;
+    self.pendingSeason = season;
+    self.pendingEpisode = episode;
     
+    self.streamRequestGeneration++;
+    NSUInteger requestGeneration = self.streamRequestGeneration;
+    
+    [self.spinner stopAnimating];
     [player showLoadingIndicator];
     
     __weak typeof(self) weakSelf = self;
     [HRStreamResolver fetchStreamsForMovieId:self.movie.movieId
                                 translatorId:self.selectedTranslatorId
-                                      season:self.selectedSeason
-                                     episode:self.selectedEpisode
-                                    isSeries:self.isSeriesMovie
+                                      season:season
+                                     episode:episode
+                                    isSeries:YES
                                       action:@"get_stream"
                                   completion:^(NSDictionary *streams, NSString *subtitles, NSArray *updatedSeasonsData, NSError *error) {
-                                      if (error) {
-                                          // Ссылки прежней серии к новой не подходят
-                                          weakSelf.currentStreams = nil;
-                                          weakSelf.currentSubtitles = nil;
-                                          [weakSelf updatePadPlayButtonTitle];
-                                          [weakSelf.tableView reloadData];
+                                      HRMovieDetailViewController *strongSelf = weakSelf;
+                                      // Уже запрошена другая серия: её ответ придёт отдельно
+                                      if (!strongSelf || requestGeneration != strongSelf.streamRequestGeneration) return;
+                                      strongSelf.hasPendingEpisode = NO;
+                                      
+                                      // Плеер закрыли, не дождавшись ответа
+                                      if (!player.presentingViewController) return;
+                                      
+                                      NSString *quality = [HRStreamResolver bestQualityKeyFromStreams:streams preferredQuality:strongSelf.selectedQuality];
+                                      NSString *cleanURL = quality ? [streams objectForKey:quality] : nil;
+                                      cleanURL = [cleanURL stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                                      cleanURL = [cleanURL stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
+                                      NSURL *url = ([cleanURL length] > 0) ? [NSURL URLWithString:cleanURL] : nil;
+                                      
+                                      if (!url) {
                                           [player hideLoadingIndicator];
-                                          [weakSelf showSimpleAlertTitle:@"Серия недоступна" message:error.localizedDescription];
+                                          NSString *message = [NSString stringWithFormat:@"Сезон %ld, серия %ld. %@", (long)season, (long)episode,
+                                                               error.localizedDescription ?: @"Сервер не вернул ссылки на видео."];
+                                          [strongSelf showSimpleAlertTitle:@"Серия недоступна" message:message];
                                           return;
                                       }
                                       
-                                      weakSelf.currentStreams = streams;
-                                      weakSelf.currentSubtitles = subtitles;
-                                      [weakSelf syncSelectedQualityWithAvailableStreams];
-                                      [weakSelf updatePadPlayButtonTitle];
+                                      strongSelf.selectedSeason = season;
+                                      strongSelf.selectedEpisode = episode;
+                                      strongSelf.selectedQuality = quality;
+                                      strongSelf.currentStreams = streams;
+                                      strongSelf.currentSubtitles = subtitles;
+                                      [strongSelf saveCurrentHistory];
+                                      [strongSelf updatePadPlayButtonTitle];
+                                      [strongSelf.tableView reloadData];
                                       
-                                      NSString *streamURL = [weakSelf bestStreamURLForCurrentSelection];
-                                      if (streamURL) {
-                                          // Безопасное экранирование пробелов и кириллицы
-                                          NSString *cleanURL = [streamURL stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-                                          cleanURL = [cleanURL stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
-                                          
-                                          NSURL *url = [NSURL URLWithString:cleanURL];
-                                          if (!url) {
-                                              [player hideLoadingIndicator];
-                                              [weakSelf showSimpleAlertTitle:@"Ошибка" message:@"Прямая ссылка имеет неверный формат."];
-                                              return;
-                                          }
-                                          
-                                          NSString *title = [NSString stringWithFormat:@"%@ — S%02ldE%02ld", weakSelf.movie.title, (long)weakSelf.selectedSeason, (long)weakSelf.selectedEpisode];
-                                          [player playNewVideoWithURL:url title:title];
-                                      } else {
-                                          [player hideLoadingIndicator];
-                                      }
+                                      NSString *title = [NSString stringWithFormat:@"%@ — S%02ldE%02ld", strongSelf.movie.title, (long)season, (long)episode];
+                                      [player playNewVideoWithURL:url title:title];
                                   }];
 }
 

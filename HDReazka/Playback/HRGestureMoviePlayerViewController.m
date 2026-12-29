@@ -1039,10 +1039,13 @@
     if (finishReason == MPMovieFinishReasonPlaybackEnded) {
         BOOL autoPlayEnabled = [[NSUserDefaults standardUserDefaults] boolForKey:@"HR_AUTOPLAY_NEXT_EPISODE"];
         
+        BOOL nextStarted = NO;
+        
         if (autoPlayEnabled && self.delegate && [self.delegate respondsToSelector:@selector(moviePlayerDidRequestNextTrack:)]) {
             // Запрашиваем следующую серию через делегат
-            [self.delegate moviePlayerDidRequestNextTrack:self];
-        } else {
+            nextStarted = [self.delegate moviePlayerDidRequestNextTrack:self];
+        }
+        if (!nextStarted) {
             // Если автовоспроизведение выключено или следующей серии нет — закрываем плеер
             [self onCloseButtonTapped];
         }

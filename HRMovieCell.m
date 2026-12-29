@@ -1,6 +1,11 @@
 #import "HRMovieCell.h"
 #import "HRMovie.h"
+#import "HRImageCache.h"
 #import <QuartzCore/QuartzCore.h>
+
+@interface HRMovieCell ()
+@property (nonatomic, copy) NSString *expectedPosterURLString;
+@end
 
 @implementation HRMovieCell
 
@@ -96,33 +101,6 @@
     }
 }
 
-- (NSString *)cleanInfoForDisplay:(NSString *)info
-{
-    if (![info isKindOfClass:[NSString class]] || [info length] == 0) {
-        return @"";
-    }
-    
-    NSMutableString *cleanInfo = [NSMutableString stringWithString:info];
-    while (YES) {
-        NSRange markerRange = [cleanInfo rangeOfString:@"[S:"];
-        if (markerRange.location == NSNotFound) {
-            break;
-        }
-        NSRange endRange = [cleanInfo rangeOfString:@"]" options:0
-                                              range:NSMakeRange(markerRange.location, [cleanInfo length] - markerRange.location)];
-        if (endRange.location == NSNotFound) {
-            break;
-        }
-        NSString *marker = [cleanInfo substringWithRange:NSMakeRange(markerRange.location, endRange.location - markerRange.location + 1)];
-        if ([marker rangeOfString:@"E:"].location != NSNotFound) {
-            [cleanInfo deleteCharactersInRange:NSMakeRange(markerRange.location, endRange.location - markerRange.location + 1)];
-        } else {
-            break;
-        }
-    }
-    return [cleanInfo stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-}
-
 - (void)configureWithMovie:(HRMovie *)movie
 {
     self.titleLabel.text = movie.title ?: @"";
@@ -139,7 +117,23 @@
     }
     
     // Выводим Год, Страну, Жанры
-    self.descriptionTextLabel.text = [self cleanInfoForDisplay:movie.info];
+    self.descriptionTextLabel.text = movie.info ?: @"";
+}
+
+- (void)loadPosterForMovie:(HRMovie *)movie
+{
+    NSString *urlString = ([movie.posterURLString length] > 0) ? movie.posterURLString : nil;
+    self.expectedPosterURLString = urlString;
+    self.posterImageView.image = nil;
+    if (!urlString) return;
+    
+    __weak HRMovieCell *weakSelf = self;
+    [[HRImageCache sharedCache] loadImageForURLString:urlString completion:^(UIImage *image) {
+        HRMovieCell *strongSelf = weakSelf;
+        // Пока постер загружался, ячейку могли отдать другому фильму
+        if (!image || ![strongSelf.expectedPosterURLString isEqualToString:urlString]) return;
+        strongSelf.posterImageView.image = image;
+    }];
 }
 
 @end

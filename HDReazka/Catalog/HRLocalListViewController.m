@@ -3,7 +3,6 @@
 #import "HRMovie.h"
 #import "HRMovieCell.h"
 #import "HRMovieDetailViewController.h"
-#import "HRImageCache.h"
 #import "HRTheme.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -128,17 +127,7 @@
         }
     }
     
-    cell.posterImageView.image = nil;
-    if ([movie.posterURLString length] > 0) {
-        NSString *urlToLoad = movie.posterURLString;
-        __weak HRMovieCell *weakCell = cell;
-        [[HRImageCache sharedCache] loadImageForURLString:urlToLoad completion:^(UIImage *image) {
-            if (image && weakCell) {
-                weakCell.posterImageView.image = image;
-                [weakCell.posterImageView setNeedsDisplay];
-            }
-        }];
-    }
+    [cell loadPosterForMovie:movie];
     
     return cell;
 }

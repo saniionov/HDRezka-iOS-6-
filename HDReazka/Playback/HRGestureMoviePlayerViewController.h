@@ -5,8 +5,9 @@
 
 @protocol HRGestureMoviePlayerDelegate <NSObject>
 @optional
-- (void)moviePlayerDidRequestNextTrack:(HRGestureMoviePlayerViewController *)player;
-- (void)moviePlayerDidRequestPreviousTrack:(HRGestureMoviePlayerViewController *)player;
+// Возвращают YES, если серия найдена и начала загружаться, и NO, если переключаться не на что
+- (BOOL)moviePlayerDidRequestNextTrack:(HRGestureMoviePlayerViewController *)player;
+- (BOOL)moviePlayerDidRequestPreviousTrack:(HRGestureMoviePlayerViewController *)player;
 @end
 
 @interface HRGestureMoviePlayerViewController : UIViewController

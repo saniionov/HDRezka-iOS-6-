@@ -7,7 +7,6 @@
 #import "HRDownloadsViewController.h"
 #import "HRDownloadManager.h"
 #import "HRDownloadTask.h"
-#import "HRImageCache.h"
 #import "HRTheme.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -545,17 +544,7 @@ typedef enum {
         [cell configureWithMovie:movie];
     }
     
-    cell.posterImageView.image = nil;
-    if (movie && [movie.posterURLString length] > 0) {
-        NSString *urlToLoad = movie.posterURLString;
-        __weak HRMovieCell *weakCell = cell;
-        [[HRImageCache sharedCache] loadImageForURLString:urlToLoad completion:^(UIImage *image) {
-            if (image && weakCell) {
-                weakCell.posterImageView.image = image;
-                [weakCell.posterImageView setNeedsDisplay];
-            }
-        }];
-    }
+    [cell loadPosterForMovie:movie];
     
     return cell;
 }
