@@ -3,13 +3,19 @@
 #import "HRDownloadTask.h"
 #import "HRTheme.h"
 #import "HRGestureMoviePlayerViewController.h"
+#import "HRDatabase.h"
+#import "HRSelectionSheet.h"
 #import <QuartzCore/QuartzCore.h>
 
-@interface HRDownloadsViewController () <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate>
+@interface HRDownloadsViewController () <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate, HRSelectionSheetDelegate>
 
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UILabel *emptyLabel;
 @property (nonatomic, strong) UIView *bottomCustomBar;
+
+// Загрузка и место, о которых спрашиваем: «Продолжить с 23:15» или «Смотреть сначала»
+@property (nonatomic, strong) HRDownloadTask *resumeTask;
+@property (nonatomic, assign) NSTimeInterval resumePosition;
 
 @end
 
@@ -427,10 +433,7 @@
             return;
         }
         
-        NSURL *fileURL = [NSURL fileURLWithPath:task.localFilePath];
-        HRGestureMoviePlayerViewController *playerVC = [[HRGestureMoviePlayerViewController alloc] initWithContentURL:fileURL];
-        playerVC.movieTitle = [NSString stringWithFormat:@"%@ (%@)", task.title ?: @"Локальный файл", task.subtitle ?: @""];
-        [self presentViewController:playerVC animated:YES completion:nil];
+        [self playTask:task];
         
     } else if (task.status == HRDownloadStatusDownloading || task.status == HRDownloadStatusWaiting) {
         [[HRDownloadManager sharedManager] pauseTask:task];
@@ -440,6 +443,60 @@
         [self.tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
     }
 }
+
+#pragma mark - Воспроизведение
+
+// Место общее с просмотром по сети: ключ тот же, что у карточки фильма
+- (void)playTask:(HRDownloadTask *)task
+{
+    NSString *movieId = nil;
+    NSInteger season = 0;
+    NSInteger episode = 0;
+    HRPlaybackPosition *saved = nil;
+    if ([task getMovieId:&movieId season:&season episode:&episode]) {
+        saved = [[HRDatabase sharedDatabase] positionForMovieId:movieId season:season episode:episode];
+    }
+    if (!saved) {
+        [self openPlayerForTask:task position:0.0];
+        return;
+    }
+    
+    self.resumeTask = task;
+    self.resumePosition = saved.position;
+    HRSelectionSheet *sheet = [[HRSelectionSheet alloc] initWithTitle:@"Продолжить просмотр?"
+                                                                items:@[[NSString stringWithFormat:@"Продолжить с %@", [saved positionText]], @"Смотреть сначала"]
+                                                             delegate:self
+                                                                  tag:0];
+    [sheet setItemTitleColor:[UIColor whiteColor]];
+    [sheet showInView:self.tabBarController.view ?: (self.navigationController.view ?: self.view)];
+}
+
+- (void)selectionSheet:(HRSelectionSheet *)sheet didSelectIndex:(NSInteger)index withTag:(NSInteger)tag
+{
+    HRDownloadTask *task = self.resumeTask;
+    self.resumeTask = nil;
+    if (task) [self openPlayerForTask:task position:(index == 0) ? self.resumePosition : 0.0];
+}
+
+- (void)openPlayerForTask:(HRDownloadTask *)task position:(NSTimeInterval)position
+{
+    NSURL *fileURL = [NSURL fileURLWithPath:task.localFilePath];
+    HRGestureMoviePlayerViewController *playerVC = [[HRGestureMoviePlayerViewController alloc] initWithContentURL:fileURL];
+    playerVC.movieTitle = [NSString stringWithFormat:@"%@ (%@)", task.title ?: @"Локальный файл", task.subtitle ?: @""];
+    
+    NSString *movieId = nil;
+    NSInteger season = 0;
+    NSInteger episode = 0;
+    if ([task getMovieId:&movieId season:&season episode:&episode]) {
+        playerVC.startPosition = position;
+        playerVC.positionHandler = ^(NSTimeInterval time, NSTimeInterval duration) {
+            [[HRDatabase sharedDatabase] savePosition:time duration:duration forMovieId:movieId season:season episode:episode];
+        };
+    }
+    [self presentViewController:playerVC animated:YES completion:nil];
+}
+
+#pragma mark - Удаление
 
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath
 {

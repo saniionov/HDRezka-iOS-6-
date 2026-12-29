@@ -27,4 +27,8 @@ typedef NS_ENUM(NSInteger, HRDownloadStatus) {
 @property (nonatomic, copy) NSString *errorText;      // Причина ошибки для списка загрузок
 @property (nonatomic, assign) BOOL linkRefreshAttempted; // Ссылка уже обновлялась в этой попытке
 
+// Разбирает taskId: "1234_movie" (сезон и серия 0) или "1234_s1_e2".
+// NO, если файл назван иначе и фильм определить нельзя
+- (BOOL)getMovieId:(NSString **)movieId season:(NSInteger *)season episode:(NSInteger *)episode;
+
 @end

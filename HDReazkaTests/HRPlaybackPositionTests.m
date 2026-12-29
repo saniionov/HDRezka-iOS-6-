@@ -1,6 +1,7 @@
 #import <SenTestingKit/SenTestingKit.h>
 #import "HRDatabase.h"
 #import "HRMovie.h"
+#import "HRDownloadTask.h"
 
 // Работает с отдельной базой во временной папке: история и избранное пользователя не затрагиваются
 @interface HRPlaybackPositionTests : SenTestCase
@@ -112,6 +113,32 @@
     STAssertTrue([_database closeDatabase], nil);
     _database = [[HRDatabase alloc] initWithPath:_path];
     STAssertEquals([self savedPositionForSeason:0 episode:0], (NSTimeInterval)500.0, nil);
+}
+
+// Скачанный файл должен находить то же место, что и карточка
+- (void)testDownloadTaskGivesMovieSeasonAndEpisode
+{
+    HRDownloadTask *task = [[HRDownloadTask alloc] init];
+    NSString *movieId = nil;
+    NSInteger season = -1;
+    NSInteger episode = -1;
+    
+    task.taskId = @"1234_s2_e15";
+    STAssertTrue([task getMovieId:&movieId season:&season episode:&episode], nil);
+    STAssertEqualObjects(movieId, @"1234", nil);
+    STAssertEquals(season, (NSInteger)2, nil);
+    STAssertEquals(episode, (NSInteger)15, nil);
+    
+    task.taskId = @"77_movie";
+    STAssertTrue([task getMovieId:&movieId season:&season episode:&episode], nil);
+    STAssertEqualObjects(movieId, @"77", nil);
+    STAssertEquals(season, (NSInteger)0, nil);
+    STAssertEquals(episode, (NSInteger)0, nil);
+    
+    task.taskId = @"Мой фильм";
+    STAssertFalse([task getMovieId:&movieId season:&season episode:&episode], nil);
+    task.taskId = nil;
+    STAssertFalse([task getMovieId:&movieId season:&season episode:&episode], nil);
 }
 
 @end

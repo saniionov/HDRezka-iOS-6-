@@ -555,10 +555,12 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
 {
     [self closeConnectionForTask:task];
     
-    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"^(\\d+)_(?:movie|s(\\d+)_e(\\d+))$" options:0 error:nil];
-    NSTextCheckingResult *match = [regex firstMatchInString:task.taskId options:0 range:NSMakeRange(0, [task.taskId length])];
+    NSString *movieId = nil;
+    NSInteger season = 0;
+    NSInteger episode = 0;
+    BOOL hasMovieId = [task getMovieId:&movieId season:&season episode:&episode];
     
-    if (!match || task.translatorId <= 0) {
+    if (!hasMovieId || task.translatorId <= 0) {
         // Загрузка из старой версии: озвучка не записана, ссылку можно получить только из карточки
         [self failTask:task withText:[reason stringByAppendingString:@". Скачайте ещё раз из карточки"]];
         return;
@@ -570,10 +572,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     task.linkRefreshAttempted = YES;
     task.status = HRDownloadStatusDownloading;
     
-    NSString *movieId = [task.taskId substringWithRange:[match rangeAtIndex:1]];
-    BOOL isSeries = ([match rangeAtIndex:2].location != NSNotFound);
-    NSInteger season = isSeries ? [[task.taskId substringWithRange:[match rangeAtIndex:2]] integerValue] : 0;
-    NSInteger episode = isSeries ? [[task.taskId substringWithRange:[match rangeAtIndex:3]] integerValue] : 0;
+    BOOL isSeries = ![task.taskId hasSuffix:@"_movie"];
     
     NSObject *request = [[NSObject alloc] init];
     [self.linkRequests setObject:request forKey:task.taskId];

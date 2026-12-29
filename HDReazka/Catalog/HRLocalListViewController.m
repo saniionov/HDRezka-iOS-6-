@@ -119,6 +119,13 @@
         } else if ([movie.info length] > 0) {
             cell.subtitleLabel.text = movie.info;
         }
+        
+        HRPlaybackPosition *saved = [[HRDatabase sharedDatabase] positionForMovieId:movie.movieId season:movie.savedSeason episode:movie.savedEpisode];
+        if (saved) {
+            // У фильма год и жанр уже есть строкой ниже, поэтому здесь только «Фильм»
+            NSString *name = (movie.savedSeason > 0 && movie.savedEpisode > 0) ? cell.subtitleLabel.text : @"Фильм";
+            cell.subtitleLabel.text = [NSString stringWithFormat:@"%@ · %@ из %@", name, [saved positionText], [saved durationText]];
+        }
     }
     
     [cell loadPosterForMovie:movie];
