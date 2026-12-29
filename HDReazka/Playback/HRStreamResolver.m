@@ -82,9 +82,15 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
         if (episode > 0) [params setObject:@(episode) forKey:@"episode"];
     }
     
-    NSString *ajaxPath = @"/ajax/get_cdn_series/";
-    
-    [[HRHTTPClient sharedClient] POST:ajaxPath parameters:params completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+    [self requestStreamsWithParameters:params parseSeasons:isSeries completion:completion];
+}
+
+// Общий запрос ссылок и разбор ответа. parseSeasons: нужны ли сезоны и серии из этого же ответа
++ (void)requestStreamsWithParameters:(NSDictionary *)params
+                        parseSeasons:(BOOL)parseSeasons
+                          completion:(HRStreamCompletionBlock)completion
+{
+    [[HRHTTPClient sharedClient] POST:@"/ajax/get_cdn_series/" parameters:params completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
         if (error || !data) {
             if (completion) completion(nil, nil, nil, error);
             return;
@@ -115,7 +121,7 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
         NSDictionary *streams = [self parseStreamsFromRawURLString:urlStr];
         NSArray *updatedSeasons = nil;
         
-        if (isSeries && (seasonsHTML || episodesHTML)) {
+        if (parseSeasons && (seasonsHTML || episodesHTML)) {
             updatedSeasons = [HRMoviePageParser parseSeasonsFromHTML:seasonsHTML episodesHTML:episodesHTML];
         }
         
@@ -171,26 +177,17 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
                                      @"action": @"get_stream"
                                      };
             
-            [[HRHTTPClient sharedClient] POST:@"/ajax/get_cdn_series/" parameters:params completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
-                if (data && !error) {
-                    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-                    if ([self isSuccessfulResponse:json]) {
-                        NSString *urlStr = HRStringOrNil([json objectForKey:@"url"]);
-                        NSDictionary *streams = [self parseStreamsFromRawURLString:urlStr];
-                        if (streams && [streams count] > 0) {
-                            NSString *targetQ = [self bestQualityKeyFromStreams:streams preferredQuality:preferredQuality];
-                            NSString *targetURL = [streams objectForKey:targetQ];
-                            
-                            if (targetURL) {
-                                @synchronized (results) {
-                                    [results addObject:@{
-                                     @"episode": @(epId),
-                                     @"title": epName ?: [NSString stringWithFormat:@"Серия %ld", (long)epId],
-                                     @"url": targetURL
-                                     }];
-                                }
-                            }
-                        }
+            [self requestStreamsWithParameters:params parseSeasons:NO completion:^(NSDictionary *streams, NSString *subtitles, NSArray *updatedSeasonsData, NSError *error) {
+                NSString *targetQ = [self bestQualityKeyFromStreams:streams preferredQuality:preferredQuality];
+                NSString *targetURL = targetQ ? [streams objectForKey:targetQ] : nil;
+                
+                if (targetURL) {
+                    @synchronized (results) {
+                        [results addObject:@{
+                         @"episode": @(epId),
+                         @"title": epName ?: [NSString stringWithFormat:@"Серия %ld", (long)epId],
+                         @"url": targetURL
+                         }];
                     }
                 }
                 
