@@ -4,8 +4,14 @@
 // Он наследует и текст, и видео, поэтому в «Открыть в…» попадают и плееры, и iFile, Telegram, редакторы
 static NSString * const kHRPlaylistUTI = @"contora.hdrezka.m3u-playlist";
 
+// iFile стоит как системное приложение. iOS 5 начинает передачу ему файла, но не завершает её и не сообщает об ошибке,
+// поэтому файл открываем по ссылке ifile://: iFile видит папки всех приложений
+static NSString * const kIFileBundleID = @"eu.heinelt.ifile";
+static const NSTimeInterval kIFileFallbackDelay = 1.0; // время на обычную передачу
+
 @interface HRM3UExporter ()
 @property (nonatomic, strong) UIDocumentInteractionController *documentInteractionController;
+@property (nonatomic, copy) void (^errorHandler)(NSString *errorTitle, NSString *errorMessage);
 @end
 
 @implementation HRM3UExporter
@@ -77,6 +83,7 @@ static NSString * const kHRPlaylistUTI = @"contora.hdrezka.m3u-playlist";
         return;
     }
     
+    self.errorHandler = errorHandler;
     NSURL *fileURL = [NSURL fileURLWithPath:path];
     self.documentInteractionController = [UIDocumentInteractionController interactionControllerWithURL:fileURL];
     self.documentInteractionController.delegate = self;
@@ -115,11 +122,28 @@ static NSString * const kHRPlaylistUTI = @"contora.hdrezka.m3u-playlist";
 - (void)documentInteractionController:(UIDocumentInteractionController *)controller willBeginSendingToApplication:(NSString *)application
 {
     NSLog(@"[HRM3UExporter] Передача начата: %@", application);
+    if ([application isEqualToString:kIFileBundleID]) {
+        [self performSelector:@selector(openInIFile:) withObject:controller.URL afterDelay:kIFileFallbackDelay];
+    }
 }
 
 - (void)documentInteractionController:(UIDocumentInteractionController *)controller didEndSendingToApplication:(NSString *)application
 {
     NSLog(@"[HRM3UExporter] Передача завершена: %@", application);
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
+}
+
+- (void)openInIFile:(NSURL *)fileURL
+{
+    NSString *path = [[fileURL path] stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
+    NSURL *url = [NSURL URLWithString:[@"ifile://" stringByAppendingString:path ?: @""]];
+    BOOL opened = [[UIApplication sharedApplication] openURL:url];
+    NSLog(@"[HRM3UExporter] iFile не принял файл обычным способом, ссылка ifile://: %@", opened ? @"открыта" : @"не поддерживается");
+    
+    if (!opened && self.errorHandler) {
+        self.errorHandler(@"iFile не принял файл",
+                          [NSString stringWithFormat:@"Файл можно найти в iFile вручную:\n%@", [fileURL path]]);
+    }
 }
 
 @end
