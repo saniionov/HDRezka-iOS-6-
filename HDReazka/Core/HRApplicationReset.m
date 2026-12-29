@@ -1,4 +1,5 @@
 #import "HRApplicationReset.h"
+#import "HRBackgroundAudio.h"
 #import "HRDatabase.h"
 #import "HRDownloadManager.h"
 #import "HRHTTPClient.h"
@@ -47,6 +48,11 @@
         [defaults removePersistentDomainForName:appDomain];
     }
     [defaults synchronize];
+    
+    // Настройка «Загрузка в фоне» удалена вместе с остальными, тихий плеер тоже больше не нужен
+    HRBackgroundAudio *backgroundAudio = [HRBackgroundAudio sharedAudio];
+    [backgroundAudio setEnabled:NO];
+    [backgroundAudio releaseSessionIfPossible];
     
     NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
     for (NSHTTPCookie *cookie in [storage cookies]) {
