@@ -244,6 +244,8 @@
 
 - (void)dismissWithClickedButtonIndex:(NSInteger)index
 {
+    // Повторное нажатие, пока меню закрывается, выполнило бы действие дважды
+    if (self.isAnimatingOut) return;
     self.isAnimatingOut = YES;
     [UIView animateWithDuration:0.3f delay:0.0f options:UIViewAnimationOptionCurveEaseIn animations:^{
         self.overlayView.alpha = 0.0f;

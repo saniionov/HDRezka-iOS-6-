@@ -21,7 +21,8 @@ typedef NS_ENUM(NSInteger, HRActionSheetTag) {
     HRActionSheetTagSeason = 101,
     HRActionSheetTagEpisode = 102,
     HRActionSheetTagQuality = 103,
-    HRActionSheetTagExport = 104
+    HRActionSheetTagExport = 104,
+    HRActionSheetTagResume = 105
 };
 
 typedef NS_ENUM(NSInteger, HRDetailSectionType) {
@@ -35,7 +36,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 
 #pragma mark - Контроллер карточки фильма
 
-@interface HRMovieDetailViewController () <UITableViewDataSource, UITableViewDelegate, HRSelectionSheetDelegate, HRMovieExportActionsDelegate, HRGestureMoviePlayerDelegate, UIAlertViewDelegate>
+@interface HRMovieDetailViewController () <UITableViewDataSource, UITableViewDelegate, HRSelectionSheetDelegate, HRMovieExportActionsDelegate, HRGestureMoviePlayerDelegate>
 
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) HRMovieHeaderView *headerView;
@@ -54,8 +55,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 @property (nonatomic, assign) NSInteger pendingSeason;
 @property (nonatomic, assign) NSInteger pendingEpisode;
 
-// Вопрос «Продолжить с 23:15» или «Сначала» и место, о котором спрашиваем
-@property (nonatomic, strong) UIAlertView *resumeAlert;
+// Место, о котором спрашиваем: «Продолжить с 23:15» или «Смотреть сначала»
 @property (nonatomic, assign) NSTimeInterval resumePosition;
 
 - (void)playCurrentVideoInPlayer;
@@ -94,12 +94,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         _selection.translatorId = MAX(savedMovie.savedTranslatorId, 0);
     }
     return self;
-}
-
-- (void)dealloc
-{
-    // UIAlertView не удерживает делегата
-    _resumeAlert.delegate = nil;
 }
 
 - (void)viewDidLoad
@@ -690,6 +684,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
             [self.tableView reloadData];
         }
     }
+    else if (tag == HRActionSheetTagResume) {
+        [self openPlayerAtPosition:(index == 0) ? self.resumePosition : 0.0];
+    }
     else if (tag == HRActionSheetTagExport) {
         if (self.selection.isSeries && [self.selection.seasonsData count] > 0) {
             switch (index) {
@@ -734,23 +731,9 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
     }
     
     self.resumePosition = saved.position;
-    self.resumeAlert = [[UIAlertView alloc] initWithTitle:@"Продолжить просмотр?"
-                                                  message:[NSString stringWithFormat:@"Вы остановились на %@ из %@.", [saved positionText], [saved durationText]]
-                                                 delegate:self
-                                        cancelButtonTitle:@"Отмена"
-                                        otherButtonTitles:[NSString stringWithFormat:@"Продолжить с %@", [saved positionText]], @"Сначала", nil];
-    [self.resumeAlert show];
-}
-
-- (void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex
-{
-    if (alertView != self.resumeAlert) return;
-    BOOL cancelled = (buttonIndex == alertView.cancelButtonIndex);
-    BOOL continues = (buttonIndex == alertView.firstOtherButtonIndex);
-    self.resumeAlert = nil;
-    if (cancelled) return;
-    
-    [self openPlayerAtPosition:continues ? self.resumePosition : 0.0];
+    [self showSelectionSheetWithTitle:@"Продолжить просмотр?"
+                                items:@[[NSString stringWithFormat:@"Продолжить с %@", [saved positionText]], @"Смотреть сначала"]
+                                  tag:HRActionSheetTagResume];
 }
 
 // Для фильма сезон и серия всегда 0, чтобы место не зависело от того, загрузилась ли страница
