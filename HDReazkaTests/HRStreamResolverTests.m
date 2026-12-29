@@ -42,4 +42,32 @@
     STAssertTrue([text hasSuffix:@"Серия 10 и ещё 3"], @"Получено: %@", text);
 }
 
+#pragma mark - Ссылки и качество
+
+- (void)testStreamsFromServerString
+{
+    NSString *raw = @"[360p]https://a.example.com/360.mp4:hls:manifest.m3u8 or https://a.example.com/360.mp4,"
+    "[720p]https://a.example.com/720.mp4 or https://b.example.com/720.mp4,"
+    "[1080p]null,[1080p Ultra]https://a.example.com/ultra.mp4";
+    NSDictionary *expected = @{ @"360p": @"https://a.example.com/360.mp4:hls:manifest.m3u8",
+                                @"720p": @"https://a.example.com/720.mp4" };
+    STAssertEqualObjects([HRStreamResolver parseStreamsFromRawURLString:raw], expected, nil);
+}
+
+- (void)testStreamsFromBadServerValues
+{
+    STAssertEquals([[HRStreamResolver parseStreamsFromRawURLString:nil] count], (NSUInteger)0, nil);
+    STAssertEquals([[HRStreamResolver parseStreamsFromRawURLString:(NSString *)[NSNull null]] count], (NSUInteger)0, nil);
+    STAssertEquals([[HRStreamResolver parseStreamsFromRawURLString:(NSString *)@(NO)] count], (NSUInteger)0, nil);
+}
+
+- (void)testBestQuality
+{
+    NSDictionary *streams = @{ @"360p": @"a", @"480p": @"b", @"1080p": @"c" };
+    STAssertEqualObjects([HRStreamResolver bestQualityKeyFromStreams:streams preferredQuality:@"480p"], @"480p", nil);
+    STAssertEqualObjects([HRStreamResolver bestQualityKeyFromStreams:streams preferredQuality:@"720p"], @"480p", @"Ближайшее качество ниже выбранного");
+    STAssertEqualObjects([HRStreamResolver bestQualityKeyFromStreams:@{ @"1080p": @"c" } preferredQuality:@"360p"], @"1080p", nil);
+    STAssertNil([HRStreamResolver bestQualityKeyFromStreams:@{} preferredQuality:@"720p"], nil);
+}
+
 @end

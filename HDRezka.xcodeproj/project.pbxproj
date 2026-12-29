@@ -15,6 +15,7 @@
 		2232ECA330865C0500BCD301 /* HRHTTPClient.m in Sources */ = {isa = PBXBuildFile; fileRef = 2232ECA230865C0500BCD301 /* HRHTTPClient.m */; };
 		2232ECA630865CD100BCD301 /* HRMovie.m in Sources */ = {isa = PBXBuildFile; fileRef = 2232ECA530865CD100BCD301 /* HRMovie.m */; };
 		2232ECA930865D2000BCD301 /* HRCatalogParser.m in Sources */ = {isa = PBXBuildFile; fileRef = 2232ECA830865D2000BCD301 /* HRCatalogParser.m */; };
+		22F5A07230F7000000070001 /* HRMoviePageParser.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A07130F7000000070001 /* HRMoviePageParser.m */; };
 		2232ECAC30865F2C00BCD301 /* HRCatalogViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 2232ECAB30865F2C00BCD301 /* HRCatalogViewController.m */; };
 		2232ECAF3086615100BCD301 /* HRMovieDetailViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 2232ECAE3086615100BCD301 /* HRMovieDetailViewController.m */; };
 		2232ECB23086630700BCD301 /* HRStreamResolver.m in Sources */ = {isa = PBXBuildFile; fileRef = 2232ECB13086630700BCD301 /* HRStreamResolver.m */; };
@@ -35,6 +36,7 @@
 		2245B28930865106006B22ED /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 2245B28730865106006B22ED /* InfoPlist.strings */; };
 		2245B28C30865106006B22ED /* HRCatalogParserTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 2245B28B30865106006B22ED /* HRCatalogParserTests.m */; };
 		22F5A06230F6000000060001 /* HRStreamResolverTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A06130F6000000060001 /* HRStreamResolverTests.m */; };
+		22F5A07430F7000000070001 /* HRMoviePageParserTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A07330F7000000070001 /* HRMoviePageParserTests.m */; };
 		2245B2983086533F006B22ED /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B2973086533F006B22ED /* AVFoundation.framework */; };
 		2245B29A3086538D006B22ED /* libsqlite3.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B2993086538D006B22ED /* libsqlite3.dylib */; };
 		2245B29C3086539E006B22ED /* CFNetwork.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2245B29B3086539E006B22ED /* CFNetwork.framework */; };
@@ -89,7 +91,9 @@
 		2232ECA430865CD100BCD301 /* HRMovie.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRMovie.h; sourceTree = "<group>"; };
 		2232ECA530865CD100BCD301 /* HRMovie.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRMovie.m; sourceTree = "<group>"; };
 		2232ECA730865D2000BCD301 /* HRCatalogParser.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRCatalogParser.h; sourceTree = "<group>"; };
+		22F5A07030F7000000070001 /* HRMoviePageParser.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRMoviePageParser.h; sourceTree = "<group>"; };
 		2232ECA830865D2000BCD301 /* HRCatalogParser.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRCatalogParser.m; sourceTree = "<group>"; };
+		22F5A07130F7000000070001 /* HRMoviePageParser.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRMoviePageParser.m; sourceTree = "<group>"; };
 		2232ECAA30865F2C00BCD301 /* HRCatalogViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRCatalogViewController.h; sourceTree = "<group>"; };
 		2232ECAB30865F2C00BCD301 /* HRCatalogViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRCatalogViewController.m; sourceTree = "<group>"; };
 		2232ECAD3086615100BCD301 /* HRMovieDetailViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRMovieDetailViewController.h; sourceTree = "<group>"; };
@@ -118,6 +122,7 @@
 		2245B28830865106006B22ED /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		2245B28B30865106006B22ED /* HRCatalogParserTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HRCatalogParserTests.m; sourceTree = "<group>"; };
 		22F5A06130F6000000060001 /* HRStreamResolverTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HRStreamResolverTests.m; sourceTree = "<group>"; };
+		22F5A07330F7000000070001 /* HRMoviePageParserTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HRMoviePageParserTests.m; sourceTree = "<group>"; };
 		2245B2973086533F006B22ED /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		2245B2993086538D006B22ED /* libsqlite3.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libsqlite3.dylib; path = usr/lib/libsqlite3.dylib; sourceTree = SDKROOT; };
 		2245B29B3086539E006B22ED /* CFNetwork.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CFNetwork.framework; path = System/Library/Frameworks/CFNetwork.framework; sourceTree = SDKROOT; };
@@ -244,7 +249,9 @@
 			isa = PBXGroup;
 			children = (
 				2232ECA730865D2000BCD301 /* HRCatalogParser.h */,
+				22F5A07030F7000000070001 /* HRMoviePageParser.h */,
 				2232ECA830865D2000BCD301 /* HRCatalogParser.m */,
+				22F5A07130F7000000070001 /* HRMoviePageParser.m */,
 			);
 			path = Parsing;
 			sourceTree = "<group>";
@@ -390,6 +397,7 @@
 			children = (
 				2245B28B30865106006B22ED /* HRCatalogParserTests.m */,
 				22F5A06130F6000000060001 /* HRStreamResolverTests.m */,
+				22F5A07330F7000000070001 /* HRMoviePageParserTests.m */,
 				2245B28530865106006B22ED /* Supporting Files */,
 			);
 			path = HDReazkaTests;
@@ -530,6 +538,7 @@
 				2232ECA330865C0500BCD301 /* HRHTTPClient.m in Sources */,
 				2232ECA630865CD100BCD301 /* HRMovie.m in Sources */,
 				2232ECA930865D2000BCD301 /* HRCatalogParser.m in Sources */,
+				22F5A07230F7000000070001 /* HRMoviePageParser.m in Sources */,
 				2232ECAC30865F2C00BCD301 /* HRCatalogViewController.m in Sources */,
 				2232ECAF3086615100BCD301 /* HRMovieDetailViewController.m in Sources */,
 				2232ECB23086630700BCD301 /* HRStreamResolver.m in Sources */,
@@ -559,6 +568,7 @@
 			files = (
 				2245B28C30865106006B22ED /* HRCatalogParserTests.m in Sources */,
 				22F5A06230F6000000060001 /* HRStreamResolverTests.m in Sources */,
+				22F5A07430F7000000070001 /* HRMoviePageParserTests.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
