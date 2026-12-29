@@ -134,6 +134,13 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
             return;
         }
         
+        NSInteger statusCode = [response statusCode];
+        if (statusCode >= 400) {
+            NSString *message = [NSString stringWithFormat:@"Сервер ответил ошибкой (код %ld).", (long)statusCode];
+            if (completion) completion(nil, movie.isSeries, @[], @[], 0, HRResolverError(HRStreamResolverErrorHTTPStatus, message));
+            return;
+        }
+        
         NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
         if (!html) {
             html = [[NSString alloc] initWithData:data encoding:NSWindowsCP1251StringEncoding];

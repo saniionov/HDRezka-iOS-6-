@@ -10,7 +10,8 @@ typedef NS_ENUM(NSInteger, HRStreamResolverErrorCode) {
     HRStreamResolverErrorBadRequest = -1,      // нет данных для запроса
     HRStreamResolverErrorBadResponse = -2,     // ответ сервера не разобран
     HRStreamResolverErrorServerRefused = -3,   // success = false
-    HRStreamResolverErrorNoStreams = -4        // ответ успешный, но ссылок на видео нет
+    HRStreamResolverErrorNoStreams = -4,       // ответ успешный, но ссылок на видео нет
+    HRStreamResolverErrorHTTPStatus = -5       // вместо страницы пришла ошибка (404, 503…)
 };
 
 // Блок для парсинга страницы фильма/сериала
