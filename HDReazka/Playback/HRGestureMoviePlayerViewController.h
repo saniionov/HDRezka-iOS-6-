@@ -24,8 +24,8 @@ typedef void (^HRPlaybackPositionHandler)(NSTimeInterval position, NSTimeInterva
 // Вызывается примерно раз в 30 секунд, при закрытии плеера, сворачивании приложения и смене видео
 @property (nonatomic, copy) HRPlaybackPositionHandler positionHandler;
 
-// Субтитры из ответа сайта, строка "[Русский]https://…,[English]https://…". Кнопка есть, только если есть русские
-@property (nonatomic, copy) NSString *subtitlesSource;
+// Файл русских субтитров: на сайте или рядом со скачанным видео. nil, если их нет, тогда нет и кнопки
+@property (nonatomic, strong) NSURL *subtitlesURL;
 
 // Инициализация
 - (instancetype)initWithContentURL:(NSURL *)url;
@@ -34,7 +34,7 @@ typedef void (^HRPlaybackPositionHandler)(NSTimeInterval position, NSTimeInterva
 // Место прежнего видео сообщается его обработчику до переключения
 - (void)playNewVideoWithURL:(NSURL *)url
                       title:(NSString *)title
-            subtitlesSource:(NSString *)subtitlesSource
+               subtitlesURL:(NSURL *)subtitlesURL
               startPosition:(NSTimeInterval)startPosition
             positionHandler:(HRPlaybackPositionHandler)positionHandler;
 

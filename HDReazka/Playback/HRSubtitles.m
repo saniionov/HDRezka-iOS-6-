@@ -44,7 +44,7 @@ static const NSInteger kMaxOverlappingCues = 8;
     return found ? [NSURL URLWithString:found] : nil;
 }
 
-+ (void)loadFromURL:(NSURL *)url completion:(void (^)(HRSubtitles *subtitles))completion
++ (void)loadFromURL:(NSURL *)url completion:(void (^)(HRSubtitles *subtitles, NSData *data))completion
 {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
@@ -62,7 +62,7 @@ static const NSInteger kMaxOverlappingCues = 8;
         }
         NSLog(@"[HRSubtitles] Файл: код %ld, %lu байт, реплик %lu, %@", (long)statusCode, (unsigned long)[data length], (unsigned long)[subtitles.cues count], [error localizedDescription] ?: @"без ошибок");
         dispatch_async(dispatch_get_main_queue(), ^{
-            completion(subtitles);
+            completion(subtitles, subtitles ? data : nil);
         });
     }];
 }

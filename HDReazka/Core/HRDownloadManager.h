@@ -17,10 +17,12 @@ typedef NS_ENUM(NSInteger, HRDownloadIndicatorState) {
 @property (nonatomic, strong, readonly) NSArray *tasks;
 @property (nonatomic, assign, readonly) HRDownloadIndicatorState indicatorState;
 
-// Добавление задачи на скачивание
+// Добавление задачи на скачивание. subtitles — строка с субтитрами из ответа сайта.
+// Если видео уже скачано, докачиваются только недостающие субтитры
 - (void)downloadMovieTitle:(NSString *)title
                   subtitle:(NSString *)subtitle
                  urlString:(NSString *)urlString
+                 subtitles:(NSString *)subtitles
                     taskId:(NSString *)taskId
               translatorId:(NSInteger)translatorId
                    quality:(NSString *)quality;

@@ -1,5 +1,6 @@
 #import <SenTestingKit/SenTestingKit.h>
 #import "HRSubtitles.h"
+#import "HRDownloadTask.h"
 
 // Тексты в тестах составлены вручную, сеть не используется
 @interface HRSubtitlesTests : SenTestCase
@@ -49,6 +50,13 @@
     STAssertEqualObjects([subtitles textAtTime:12.5], @"Первая\nВторая", nil);
     STAssertEqualObjects([subtitles textAtTime:14.0], @"Первая", nil);
     STAssertEqualObjects([subtitles textAtTime:20.5], @"Третья", nil);
+}
+
+- (void)testFileNextToVideo
+{
+    HRDownloadTask *task = [[HRDownloadTask alloc] init];
+    task.localFilePath = @"/Downloads/Доктор Кто - Сезон 1. Серия 2 (15_s1_e2).mp4";
+    STAssertEqualObjects([task subtitlesFilePath], @"/Downloads/Доктор Кто - Сезон 1. Серия 2 (15_s1_e2).vtt", nil);
 }
 
 - (void)testNotSubtitles

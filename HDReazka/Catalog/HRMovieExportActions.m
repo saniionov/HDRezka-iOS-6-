@@ -45,6 +45,7 @@
     [[HRDownloadManager sharedManager] downloadMovieTitle:taskTitle
                                                  subtitle:subTitle
                                                 urlString:streamURL
+                                                subtitles:self.selection.subtitles
                                                    taskId:taskId
                                              translatorId:self.selection.translatorId
                                                   quality:self.selection.quality];
@@ -190,6 +191,7 @@
                                                        [[HRDownloadManager sharedManager] downloadMovieTitle:self.movie.title
                                                                                                     subtitle:subTitle
                                                                                                    urlString:epUrl
+                                                                                                   subtitles:[ep objectForKey:@"subtitles"]
                                                                                                       taskId:taskId
                                                                                                 translatorId:translatorId
                                                                                                      quality:quality];

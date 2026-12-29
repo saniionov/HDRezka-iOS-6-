@@ -3,6 +3,7 @@
 #import "HRHTTPClient.h"
 #import "HRStreamResolver.h"
 #import "HRNetworkError.h"
+#import "HRSubtitles.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <limits.h>
@@ -111,6 +112,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
                                @"status": @(task.status),
                                @"fileName": [task.localFilePath lastPathComponent] ?: @"",
                                @"url": task.remoteURLString ?: @"",
+                               @"subtitlesUrl": task.subtitlesURLString ?: @"",
                                @"translatorId": @(task.translatorId),
                                @"quality": task.quality ?: @""
                                };
@@ -146,6 +148,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     task.subtitle = [taskInfo objectForKey:@"subtitle"];
     task.totalBytes = [[taskInfo objectForKey:@"totalBytes"] longLongValue];
     task.remoteURLString = [taskInfo objectForKey:@"url"];
+    task.subtitlesURLString = [taskInfo objectForKey:@"subtitlesUrl"];
     task.translatorId = [[taskInfo objectForKey:@"translatorId"] integerValue];
     task.quality = [taskInfo objectForKey:@"quality"];
 }
@@ -390,14 +393,17 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
 - (void)downloadMovieTitle:(NSString *)title
                   subtitle:(NSString *)subtitle
                  urlString:(NSString *)urlString
+                 subtitles:(NSString *)subtitles
                     taskId:(NSString *)taskId
               translatorId:(NSInteger)translatorId
                    quality:(NSString *)quality
 {
     if (!urlString || [urlString length] == 0) return;
     
+    NSString *subtitlesURLString = [[HRSubtitles russianURLFromSource:subtitles] absoluteString];
     for (HRDownloadTask *t in self.internalTasks) {
         if ([t.taskId isEqualToString:taskId]) {
+            t.subtitlesURLString = subtitlesURLString;
             if (t.status == HRDownloadStatusPaused || t.status == HRDownloadStatusFailed) {
                 t.remoteURLString = urlString;
                 t.title = title;
@@ -406,6 +412,8 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
                 t.quality = quality;
                 [self saveMetadataForTask:t];
                 [self resumeTask:t];
+            } else {
+                [self downloadSubtitlesForTask:t];
             }
             return;
         }
@@ -416,6 +424,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     task.title = title;
     task.subtitle = subtitle;
     task.remoteURLString = urlString;
+    task.subtitlesURLString = subtitlesURLString;
     task.translatorId = translatorId;
     task.quality = quality;
     
@@ -456,6 +465,26 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
         [self.waitingTaskIDs addObject:task.taskId];
         [[NSNotificationCenter defaultCenter] postNotificationName:kHRDownloadProgressNotification object:task];
     }
+}
+
+// Вызывается при каждом запуске и в конце загрузки: если субтитры не скачались сразу, будет ещё попытка.
+// Ошибка на загрузку видео не влияет
+- (void)downloadSubtitlesForTask:(HRDownloadTask *)task
+{
+    if ([task.subtitlesURLString length] == 0) return;
+    if ([[NSFileManager defaultManager] fileExistsAtPath:[task subtitlesFilePath]]) return;
+    
+    NSURL *url = [NSURL URLWithString:task.subtitlesURLString];
+    if (!url) return;
+    [HRSubtitles loadFromURL:url completion:^(HRSubtitles *subtitles, NSData *data) {
+        // Пока ждали ответ, загрузку удалили
+        if (!data || [self.internalTasks indexOfObjectIdenticalTo:task] == NSNotFound) return;
+        // Другая попытка уже сохранила файл
+        if ([[NSFileManager defaultManager] fileExistsAtPath:[task subtitlesFilePath]]) return;
+        
+        BOOL saved = [data writeToFile:[task subtitlesFilePath] atomically:YES];
+        NSLog(@"[HRDownloadManager] Субтитры %@: %@", task.taskId, saved ? @"сохранены" : @"не удалось сохранить");
+    }];
 }
 
 - (void)startDownloadingTask:(HRDownloadTask *)task
@@ -503,6 +532,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     [self.activeConnections setObject:conn forKey:task.taskId];
     [conn scheduleInRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     [conn start];
+    [self downloadSubtitlesForTask:task];
     
     [self saveMetadataForTask:task];
     [self updatePowerAssertionState];
@@ -602,6 +632,8 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
                                       }
                                       
                                       task.remoteURLString = newURL;
+                                      NSURL *subtitlesURL = [HRSubtitles russianURLFromSource:subtitles];
+                                      if (subtitlesURL) task.subtitlesURLString = [subtitlesURL absoluteString];
                                       [self startDownloadingTask:task];
                                   }];
 }
@@ -652,6 +684,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     [self pauseTask:task];
     
     [[NSFileManager defaultManager] removeItemAtPath:task.localFilePath error:nil];
+    [[NSFileManager defaultManager] removeItemAtPath:[task subtitlesFilePath] error:nil];
     [self removeMetadataForTaskId:task.taskId];
     [self.internalTasks removeObject:task];
     [self updatePowerAssertionState];
@@ -852,6 +885,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     task.status = HRDownloadStatusFinished;
     task.progress = 1.0f;
     [self saveMetadataForTask:task];
+    [self downloadSubtitlesForTask:task];
     
     [self updatePowerAssertionState];
     [[NSNotificationCenter defaultCenter] postNotificationName:kHRDownloadFinishedNotification object:task];

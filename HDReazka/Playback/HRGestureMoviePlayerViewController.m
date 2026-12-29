@@ -137,7 +137,6 @@ static const CGFloat kZoomSnapDistance = 0.04f; // рядом с масштаб�
 // Субтитры. Файл загружается, только когда они включены
 @property (nonatomic, strong) UIButton *btnSubtitles;
 @property (nonatomic, strong) UILabel *subtitleLabel;
-@property (nonatomic, strong) NSURL *subtitlesURL;      // nil, если русских нет
 @property (nonatomic, strong) HRSubtitles *subtitles;   // nil, пока не загружены
 @property (nonatomic, strong) NSTimer *subtitleTimer;
 @property (nonatomic, assign) BOOL subtitlesEnabled;
@@ -400,7 +399,7 @@ static const CGFloat kZoomSnapDistance = 0.04f; // рядом с масштаб�
 
 - (void)playNewVideoWithURL:(NSURL *)url
                       title:(NSString *)title
-            subtitlesSource:(NSString *)subtitlesSource
+               subtitlesURL:(NSURL *)subtitlesURL
               startPosition:(NSTimeInterval)startPosition
             positionHandler:(HRPlaybackPositionHandler)positionHandler
 {
@@ -412,7 +411,7 @@ static const CGFloat kZoomSnapDistance = 0.04f; // рядом с масштаб�
     self.knownDuration = 0.0;
     self.lastReportedPosition = 0.0;
     self.waitsForNewVideo = YES;
-    self.subtitlesSource = subtitlesSource;
+    self.subtitlesURL = subtitlesURL;
     
     self.movieTitle = title;
     self.timelineSlider.value = 0.0f;
@@ -510,15 +509,13 @@ static const CGFloat kZoomSnapDistance = 0.04f; // рядом с масштаб�
 
 #pragma mark - Субтитры
 
-- (void)setSubtitlesSource:(NSString *)source
+- (void)setSubtitlesURL:(NSURL *)url
 {
-    _subtitlesSource = [source copy];
-    self.subtitlesURL = [HRSubtitles russianURLFromSource:source];
+    _subtitlesURL = url;
     self.subtitles = nil;
     self.subtitlesLoading = NO;
     self.subtitlesFailed = NO;
     self.subtitlesGeneration++;
-    NSLog(@"[HRSubtitles] Ответ сайта: %@", ([source length] > 400) ? [source substringToIndex:400] : source);
     
     if ([self isViewLoaded]) [self updateSubtitles];
 }
@@ -565,7 +562,7 @@ static const CGFloat kZoomSnapDistance = 0.04f; // рядом с масштаб�
     self.subtitlesLoading = YES;
     NSUInteger generation = self.subtitlesGeneration;
     __weak HRGestureMoviePlayerViewController *weakSelf = self;
-    [HRSubtitles loadFromURL:self.subtitlesURL completion:^(HRSubtitles *subtitles) {
+    [HRSubtitles loadFromURL:self.subtitlesURL completion:^(HRSubtitles *subtitles, NSData *data) {
         HRGestureMoviePlayerViewController *strongSelf = weakSelf;
         // Плеер закрыт или уже идёт другая серия
         if (!strongSelf || generation != strongSelf.subtitlesGeneration) return;

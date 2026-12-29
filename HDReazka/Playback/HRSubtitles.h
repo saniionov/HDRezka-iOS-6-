@@ -7,8 +7,9 @@
 // nil, если русских нет
 + (NSURL *)russianURLFromSource:(NSString *)source;
 
-// Скачивает и разбирает файл в фоне. completion вызывается в главном потоке, при ошибке с nil
-+ (void)loadFromURL:(NSURL *)url completion:(void (^)(HRSubtitles *subtitles))completion;
+// Загружает (с сайта или с диска) и разбирает файл в фоне. completion вызывается в главном потоке:
+// data — сам файл, чтобы его можно было сохранить. При ошибке оба nil
++ (void)loadFromURL:(NSURL *)url completion:(void (^)(HRSubtitles *subtitles, NSData *data))completion;
 
 // Текст файла WebVTT или SRT. nil, если в нём нет ни одной реплики
 - (id)initWithText:(NSString *)text;

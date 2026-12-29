@@ -493,6 +493,10 @@
             [[HRDatabase sharedDatabase] savePosition:time duration:duration forMovieId:movieId season:season episode:episode];
         };
     }
+    NSString *subtitlesPath = [task subtitlesFilePath];
+    if ([[NSFileManager defaultManager] fileExistsAtPath:subtitlesPath]) {
+        playerVC.subtitlesURL = [NSURL fileURLWithPath:subtitlesPath];
+    }
     [self presentViewController:playerVC animated:YES completion:nil];
 }
 

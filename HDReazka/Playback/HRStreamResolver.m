@@ -88,7 +88,8 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
             [self.results addObject:@{
              @"episode": @(epId),
              @"title": epName ?: [NSString stringWithFormat:@"Серия %ld", (long)epId],
-             @"url": targetURL
+             @"url": targetURL,
+             @"subtitles": subtitles ?: @""
              }];
         }
         [self requestNextEpisode];

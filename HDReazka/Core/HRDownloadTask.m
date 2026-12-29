@@ -12,6 +12,11 @@
     return self;
 }
 
+- (NSString *)subtitlesFilePath
+{
+    return [[self.localFilePath stringByDeletingPathExtension] stringByAppendingPathExtension:@"vtt"];
+}
+
 - (BOOL)getMovieId:(NSString **)movieId season:(NSInteger *)season episode:(NSInteger *)episode
 {
     if ([self.taskId length] == 0) return NO;
