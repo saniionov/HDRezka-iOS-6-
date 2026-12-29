@@ -280,6 +280,32 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
     return [self performRequestWithMethod:@"POST" path:path parameters:parameters completion:completion];
 }
 
+// Ставит в заголовок все cookies зеркала, действующие на этот момент
+- (void)applyCookiesToRequest:(NSMutableURLRequest *)request
+{
+    NSURL *url = [request URL];
+    NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+    NSMutableArray *matched = [NSMutableArray array];
+    
+    NSArray *urlCookies = [storage cookiesForURL:url];
+    if (urlCookies) {
+        [matched addObjectsFromArray:urlCookies];
+    }
+    
+    NSString *host = [url.host lowercaseString];
+    for (NSHTTPCookie *c in [storage cookies]) {
+        if (![matched containsObject:c] && [self isCookieDomain:c.domain matchesHost:host]) {
+            [matched addObject:c];
+        }
+    }
+    
+    if ([matched count] == 0) return;
+    NSString *cookieStr = [[NSHTTPCookie requestHeaderFieldsWithCookies:matched] objectForKey:@"Cookie"];
+    if ([cookieStr length] > 0) {
+        [request setValue:cookieStr forHTTPHeaderField:@"Cookie"];
+    }
+}
+
 - (HRHTTPRequest *)performRequestWithMethod:(NSString *)method
                             path:(NSString *)path
                       parameters:(NSDictionary *)parameters
@@ -313,31 +339,6 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
     [request setValue:@"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" forHTTPHeaderField:@"Accept"];
     [request setValue:self.baseURLString forHTTPHeaderField:@"Referer"];
     
-    NSHTTPCookieStorage *cookieStorage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
-    NSMutableArray *matched = [NSMutableArray array];
-    
-    NSArray *urlCookies = [cookieStorage cookiesForURL:targetURL];
-    if (urlCookies) {
-        [matched addObjectsFromArray:urlCookies];
-    }
-    
-    NSString *targetHost = [targetURL.host lowercaseString];
-    for (NSHTTPCookie *c in [cookieStorage cookies]) {
-        if (![matched containsObject:c]) {
-            if ([self isCookieDomain:c.domain matchesHost:targetHost]) {
-                [matched addObject:c];
-            }
-        }
-    }
-    
-    if ([matched count] > 0) {
-        NSDictionary *headers = [NSHTTPCookie requestHeaderFieldsWithCookies:matched];
-        NSString *cookieStr = [headers objectForKey:@"Cookie"];
-        if (cookieStr && [cookieStr length] > 0) {
-            [request setValue:cookieStr forHTTPHeaderField:@"Cookie"];
-        }
-    }
-    
     if ([method isEqualToString:@"POST"]) {
         [request setValue:@"application/x-www-form-urlencoded; charset=UTF-8" forHTTPHeaderField:@"Content-Type"];
         [request setValue:@"XMLHttpRequest" forHTTPHeaderField:@"X-Requested-With"];
@@ -370,6 +371,9 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
     [self.networkQueue addOperationWithBlock:^{
         if (httpRequest.cancelled) return;
         
+        // Пока запрос ждал в очереди, предыдущий мог войти в аккаунт или пройти Anubis
+        [self applyCookiesToRequest:request];
+        
         NSURLResponse *response = nil;
         NSError *error = nil;
         NSData *data = [httpRequest loadURLRequest:request
@@ -387,25 +391,8 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
                 BOOL solved = [AnubisSolver passURL:targetURL userAgent:uaToSend];
                 NSLog(@"[HRHTTPClient] AnubisSolver solved=%d", solved);
                 if (solved) {
-                    NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
-                    NSMutableArray *refreshed = [NSMutableArray array];
-                    NSArray *newUrlCookies = [storage cookiesForURL:targetURL];
-                    if (newUrlCookies) {
-                        [refreshed addObjectsFromArray:newUrlCookies];
-                    }
-                    for (NSHTTPCookie *c in [storage cookies]) {
-                        if (![refreshed containsObject:c] && [self isCookieDomain:c.domain matchesHost:targetHost]) {
-                            [refreshed addObject:c];
-                        }
-                    }
-                    if ([refreshed count] > 0) {
-                        NSDictionary *headers = [NSHTTPCookie requestHeaderFieldsWithCookies:refreshed];
-                        NSString *cookieStr = [headers objectForKey:@"Cookie"];
-                        if (cookieStr && [cookieStr length] > 0) {
-                            [request setValue:cookieStr forHTTPHeaderField:@"Cookie"];
-                        }
-                    }
-                    NSLog(@"[HRHTTPClient] Repeating request %@ with %lu cookies", [targetURL path], (unsigned long)[refreshed count]);
+                    [self applyCookiesToRequest:request];
+                    NSLog(@"[HRHTTPClient] Repeating request %@", [targetURL path]);
                     
                     response = nil;
                     error = nil;

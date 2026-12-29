@@ -6,6 +6,7 @@
 // /ok отвечает сразу, /missing кодом 404, /fail возвращает ошибку, /slow не отвечает никогда
 static NSString * const kHRTestHost = @"hr-test.invalid";
 static NSInteger volatile HRTestStartedCount = 0;
+static NSString *HRTestLastCookie = nil;
 
 @interface HRTestURLProtocol : NSURLProtocol
 @end
@@ -25,6 +26,7 @@ static NSInteger volatile HRTestStartedCount = 0;
 - (void)startLoading
 {
     HRTestStartedCount++;
+    HRTestLastCookie = [[[self request] valueForHTTPHeaderField:@"Cookie"] copy];
     NSURL *url = [[self request] URL];
     NSString *path = [url path];
     
@@ -62,6 +64,7 @@ static NSInteger volatile HRTestStartedCount = 0;
     [super setUp];
     [NSURLProtocol registerClass:[HRTestURLProtocol class]];
     HRTestStartedCount = 0;
+    HRTestLastCookie = nil;
     
     // Отдельный клиент со своей очередью: запросы самого приложения и его настройки не затрагиваются
     _client = [[HRHTTPClient alloc] init];
@@ -191,6 +194,32 @@ static NSInteger volatile HRTestStartedCount = 0;
     STAssertTrue([self waitUntil:^BOOL{ return lastCalled; } timeout:3.0], @"Последний запрос не выполнен");
     STAssertFalse(waitingCalled, nil);
     STAssertEquals((NSInteger)HRTestStartedCount, (NSInteger)2, @"Отменённый запрос не должен отправляться");
+}
+
+// Cookies могли появиться, пока запрос ждал в очереди: например, после входа
+- (void)testWaitingRequestUsesFreshCookies
+{
+    __block BOOL called = NO;
+    HRHTTPRequest *slow = [_client GET:@"/slow" parameters:nil completion:nil];
+    [_client GET:@"/ok" parameters:nil completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+        called = YES;
+    }];
+    STAssertTrue([self waitUntil:^BOOL{ return HRTestStartedCount == 1; } timeout:5.0], @"Запрос не начался");
+    
+    NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+    NSHTTPCookie *cookie = [NSHTTPCookie cookieWithProperties:@{
+                            NSHTTPCookieName: @"hr_test",
+                            NSHTTPCookieValue: @"fresh",
+                            NSHTTPCookieDomain: kHRTestHost,
+                            NSHTTPCookiePath: @"/"
+                            }];
+    [storage setCookie:cookie];
+    [slow cancel];
+    BOOL finished = [self waitUntil:^BOOL{ return called; } timeout:3.0];
+    [storage deleteCookie:cookie];
+    
+    STAssertTrue(finished, @"Ответ не пришёл");
+    STAssertTrue([HRTestLastCookie rangeOfString:@"hr_test=fresh"].location != NSNotFound, @"Отправлены старые cookies: %@", HRTestLastCookie);
 }
 
 // Ответ уже загружен, но экран ещё не успел его получить

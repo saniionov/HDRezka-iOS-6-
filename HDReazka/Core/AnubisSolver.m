@@ -1,7 +1,7 @@
 #import "AnubisSolver.h"
 #import <CommonCrypto/CommonDigest.h>
 
-// Решение занимает общую сетевую очередь, поэтому слишком долгую задачу бросаем
+// Решение занимает сетевую очередь, поэтому слишком долгую задачу бросаем
 static const NSTimeInterval kAnubisMaxSolveTime = 60.0;
 
 @implementation AnubisSolver
@@ -69,7 +69,14 @@ static BOOL zeroBits(const unsigned char *h, int bits) {
     return YES;
 }
 
+// Решаем по одной задаче. Кто ждал, первым запросом увидит, что проверка уже пройдена, и сразу вернёт YES
 + (BOOL)passURL:(NSURL *)url userAgent:(NSString *)ua {
+    @synchronized (self) {
+        return [self solveURL:url userAgent:ua];
+    }
+}
+
++ (BOOL)solveURL:(NSURL *)url userAgent:(NSString *)ua {
     NSLog(@"[Anubis] START url=%@ ua=%@", [url absoluteString], ua);
     NSString *html = [self get:url userAgent:ua];
     if (!html) return NO;
