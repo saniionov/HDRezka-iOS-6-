@@ -472,6 +472,13 @@ static const NSInteger kRowsBeforeNextPage = 8;
     } else {
         [self.tableView reloadData];
     }
+    // Если список закрыт карточкой, прокрутку никто не увидит
+    [self scrollToTopAnimated:(self.view.window != nil)];
+}
+
+- (void)scrollToTopAnimated:(BOOL)animated
+{
+    [self.tableView setContentOffset:CGPointZero animated:animated];
 }
 
 - (void)loadCatalog
@@ -529,6 +536,8 @@ static const NSInteger kRowsBeforeNextPage = 8;
         self.nextPageFailed = NO;
         [self.tableView reloadData];
         [self updateNextPageFooter];
+        // Список заменён первой страницей: прежнее место в нём ничего не значит
+        [self scrollToTopAnimated:NO];
         
         if ([parsedMovies count] == 0) {
             [self showMessage:[NSString stringWithFormat:@"По запросу «%@» ничего не найдено.", query]];
