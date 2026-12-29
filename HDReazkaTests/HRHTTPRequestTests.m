@@ -196,6 +196,26 @@ static NSString *HRTestLastCookie = nil;
     STAssertEquals((NSInteger)HRTestStartedCount, (NSInteger)2, @"Отменённый запрос не должен отправляться");
 }
 
+// Запрос для загрузок не держит экран, и наоборот
+- (void)testBackgroundQueueIsIndependent
+{
+    __block BOOL screenCalled = NO;
+    __block BOOL backgroundCalled = NO;
+    HRHTTPRequest *slowBackground = [_client backgroundPOST:@"/slow" parameters:@{} completion:nil];
+    [_client GET:@"/ok" parameters:nil completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+        screenCalled = YES;
+    }];
+    STAssertTrue([self waitUntil:^BOOL{ return screenCalled; } timeout:3.0], @"Экран ждёт загрузку");
+    [slowBackground cancel];
+    
+    HRHTTPRequest *slowScreen = [_client GET:@"/slow" parameters:nil completion:nil];
+    [_client backgroundPOST:@"/ok" parameters:@{} completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+        backgroundCalled = YES;
+    }];
+    STAssertTrue([self waitUntil:^BOOL{ return backgroundCalled; } timeout:3.0], @"Загрузка ждёт экран");
+    [slowScreen cancel];
+}
+
 // Cookies могли появиться, пока запрос ждал в очереди: например, после входа
 - (void)testWaitingRequestUsesFreshCookies
 {

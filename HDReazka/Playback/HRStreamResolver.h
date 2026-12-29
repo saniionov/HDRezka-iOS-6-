@@ -53,6 +53,16 @@ NSError *error);
                         action:(NSString *)action
                     completion:(HRStreamCompletionBlock)completion;
 
+// То же с выбором очереди. inBackground: для загрузок, чтобы не задерживать каталог и карточки
++ (HRHTTPRequest *)fetchStreamsForMovieId:(NSString *)movieId
+                  translatorId:(NSInteger)translatorId
+                        season:(NSInteger)season
+                       episode:(NSInteger)episode
+                      isSeries:(BOOL)isSeries
+                        action:(NSString *)action
+                  inBackground:(BOOL)inBackground
+                    completion:(HRStreamCompletionBlock)completion;
+
 // 3. Получение полного сезона (для скачивания / M3U)
 + (HRSeasonStreamsRequest *)fetchSeasonEpisodeStreamsForMovieId:(NSString *)movieId
                                translatorId:(NSInteger)translatorId

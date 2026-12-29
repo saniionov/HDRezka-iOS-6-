@@ -23,6 +23,7 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
 
 + (HRHTTPRequest *)requestStreamsWithParameters:(NSDictionary *)params
                                    parseSeasons:(BOOL)parseSeasons
+                                   inBackground:(BOOL)inBackground
                                      completion:(HRStreamCompletionBlock)completion;
 
 @end
@@ -78,7 +79,7 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
                              @"action": @"get_stream"
                              };
     
-    self.currentRequest = [HRStreamResolver requestStreamsWithParameters:params parseSeasons:NO completion:^(NSDictionary *streams, NSString *subtitles, NSArray *updatedSeasonsData, NSError *error) {
+    self.currentRequest = [HRStreamResolver requestStreamsWithParameters:params parseSeasons:NO inBackground:YES completion:^(NSDictionary *streams, NSString *subtitles, NSArray *updatedSeasonsData, NSError *error) {
         NSString *targetQ = [HRStreamResolver bestQualityKeyFromStreams:streams preferredQuality:self.preferredQuality];
         NSString *targetURL = targetQ ? [streams objectForKey:targetQ] : nil;
         
@@ -159,6 +160,25 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
                         action:(NSString *)action
                     completion:(HRStreamCompletionBlock)completion
 {
+    return [self fetchStreamsForMovieId:movieId
+                           translatorId:translatorId
+                                 season:season
+                                episode:episode
+                               isSeries:isSeries
+                                 action:action
+                           inBackground:NO
+                             completion:completion];
+}
+
++ (HRHTTPRequest *)fetchStreamsForMovieId:(NSString *)movieId
+                  translatorId:(NSInteger)translatorId
+                        season:(NSInteger)season
+                       episode:(NSInteger)episode
+                      isSeries:(BOOL)isSeries
+                        action:(NSString *)action
+                  inBackground:(BOOL)inBackground
+                    completion:(HRStreamCompletionBlock)completion
+{
     if (!movieId || [movieId length] == 0) {
         if (completion) completion(nil, nil, nil, HRResolverError(HRStreamResolverErrorBadRequest, @"Не удалось определить ID фильма."));
         return nil;
@@ -175,15 +195,16 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
         if (episode > 0) [params setObject:@(episode) forKey:@"episode"];
     }
     
-    return [self requestStreamsWithParameters:params parseSeasons:isSeries completion:completion];
+    return [self requestStreamsWithParameters:params parseSeasons:isSeries inBackground:inBackground completion:completion];
 }
 
 // Общий запрос ссылок и разбор ответа. parseSeasons: нужны ли сезоны и серии из этого же ответа
 + (HRHTTPRequest *)requestStreamsWithParameters:(NSDictionary *)params
                         parseSeasons:(BOOL)parseSeasons
+                        inBackground:(BOOL)inBackground
                           completion:(HRStreamCompletionBlock)completion
 {
-    return [[HRHTTPClient sharedClient] POST:@"/ajax/get_cdn_series/" parameters:params completion:^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
+    HRHTTPClientCompletionBlock handler = ^(NSData *data, NSHTTPURLResponse *response, NSError *error) {
         if (error || !data) {
             if (completion) completion(nil, nil, nil, error);
             return;
@@ -225,7 +246,12 @@ static NSError *HRResolverError(HRStreamResolverErrorCode code, NSString *messag
         }
         
         if (completion) completion(streams, subStr, updatedSeasons, nil);
-    }];
+    };
+    
+    HRHTTPClient *client = [HRHTTPClient sharedClient];
+    return inBackground
+    ? [client backgroundPOST:@"/ajax/get_cdn_series/" parameters:params completion:handler]
+    : [client POST:@"/ajax/get_cdn_series/" parameters:params completion:handler];
 }
 
 + (BOOL)isSuccessfulResponse:(id)json

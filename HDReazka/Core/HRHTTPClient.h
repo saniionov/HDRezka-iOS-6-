@@ -43,4 +43,9 @@ typedef NS_ENUM(NSInteger, HRAuthMode) {
   parameters:(NSDictionary *)parameters
   completion:(HRHTTPClientCompletionBlock)completion;
 
+// Отдельная очередь: не задерживает каталог и карточки и не ждёт их
+- (HRHTTPRequest *)backgroundPOST:(NSString *)path
+                       parameters:(NSDictionary *)parameters
+                       completion:(HRHTTPClientCompletionBlock)completion;
+
 @end

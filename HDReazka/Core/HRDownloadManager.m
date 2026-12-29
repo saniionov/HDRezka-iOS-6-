@@ -587,6 +587,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
                                      episode:episode
                                     isSeries:isSeries
                                       action:(isSeries ? @"get_stream" : @"get_movie")
+                                inBackground:YES
                                   completion:^(NSDictionary *streams, NSString *subtitles, NSArray *updatedSeasonsData, NSError *error) {
                                       // Пока ждали ответ, загрузку поставили на паузу или удалили
                                       if ([self.linkRequests objectForKey:task.taskId] != request) return;

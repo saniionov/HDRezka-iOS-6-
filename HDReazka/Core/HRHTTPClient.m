@@ -9,6 +9,7 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
 
 @interface HRHTTPClient ()
 @property (nonatomic, strong) NSOperationQueue *networkQueue;
+@property (nonatomic, strong) NSOperationQueue *backgroundQueue; // ссылки для загрузок и плейлистов
 @end
 
 @implementation HRHTTPClient
@@ -29,6 +30,8 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
     if (self) {
         _networkQueue = [[NSOperationQueue alloc] init];
         _networkQueue.maxConcurrentOperationCount = 1;
+        _backgroundQueue = [[NSOperationQueue alloc] init];
+        _backgroundQueue.maxConcurrentOperationCount = 1;
         
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
         if ([defaults objectForKey:kHRStoredAuthModeKey]) {
@@ -270,14 +273,21 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
  parameters:(NSDictionary *)parameters
  completion:(HRHTTPClientCompletionBlock)completion
 {
-    return [self performRequestWithMethod:@"GET" path:path parameters:parameters completion:completion];
+    return [self performRequestWithMethod:@"GET" path:path parameters:parameters queue:self.networkQueue completion:completion];
 }
 
 - (HRHTTPRequest *)POST:(NSString *)path
   parameters:(NSDictionary *)parameters
   completion:(HRHTTPClientCompletionBlock)completion
 {
-    return [self performRequestWithMethod:@"POST" path:path parameters:parameters completion:completion];
+    return [self performRequestWithMethod:@"POST" path:path parameters:parameters queue:self.networkQueue completion:completion];
+}
+
+- (HRHTTPRequest *)backgroundPOST:(NSString *)path
+                       parameters:(NSDictionary *)parameters
+                       completion:(HRHTTPClientCompletionBlock)completion
+{
+    return [self performRequestWithMethod:@"POST" path:path parameters:parameters queue:self.backgroundQueue completion:completion];
 }
 
 // Ставит в заголовок все cookies зеркала, действующие на этот момент
@@ -309,6 +319,7 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
 - (HRHTTPRequest *)performRequestWithMethod:(NSString *)method
                             path:(NSString *)path
                       parameters:(NSDictionary *)parameters
+                           queue:(NSOperationQueue *)queue
                       completion:(HRHTTPClientCompletionBlock)completion
 {
     NSString *fullURLString = nil;
@@ -368,7 +379,7 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
     // completion хранится в самом запросе, чтобы экран освобождался в главном потоке
     HRHTTPRequest *httpRequest = [[HRHTTPRequest alloc] initWithCompletion:completion];
     
-    [self.networkQueue addOperationWithBlock:^{
+    [queue addOperationWithBlock:^{
         if (httpRequest.cancelled) return;
         
         // Пока запрос ждал в очереди, предыдущий мог войти в аккаунт или пройти Anubis
