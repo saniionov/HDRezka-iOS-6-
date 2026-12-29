@@ -399,7 +399,7 @@ typedef enum {
     [self.loadingIndicator startAnimating];
     
     HRHTTPClient *client = [HRHTTPClient sharedClient];
-    if (client.authMode == HRAuthModePersonal && ![client hasSessionCookies]) {
+    if (client.authMode == HRAuthModePersonal && ![client isLoggedIn]) {
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
         NSString *login = [defaults stringForKey:@"HR_AUTH_LOGIN"] ?: @"";
         NSString *password = [defaults stringForKey:@"HR_AUTH_PASSWORD"] ?: @"";

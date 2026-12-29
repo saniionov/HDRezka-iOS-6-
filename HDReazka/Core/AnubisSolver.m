@@ -1,6 +1,9 @@
 #import "AnubisSolver.h"
 #import <CommonCrypto/CommonDigest.h>
 
+// Решение занимает общую сетевую очередь, поэтому слишком долгую задачу бросаем
+static const NSTimeInterval kAnubisMaxSolveTime = 60.0;
+
 @implementation AnubisSolver
 
 + (NSString *)get:(NSURL *)url userAgent:(NSString *)ua {
@@ -98,6 +101,11 @@ static BOOL zeroBits(const unsigned char *h, int bits) {
             int n = snprintf(buf + len, 16, "%u", nonce);
             CC_SHA256(buf, (CC_LONG)(len + n), h);
             if (zeroBits(h, difficulty * 4)) break;
+            if ((nonce & 0x3FFF) == 0x3FFF && -[start timeIntervalSinceNow] > kAnubisMaxSolveTime) {
+                NSLog(@"[Anubis] Time limit exceeded -> NO");
+                free(buf);
+                return NO;
+            }
         }
         free(buf);
         answer = [NSString stringWithFormat:@"response=%@&nonce=%u", [self hex:h], nonce];
@@ -119,19 +127,24 @@ static BOOL zeroBits(const unsigned char *h, int bits) {
             }
             CC_SHA256(buf, (CC_LONG)(len + 4), h);
             if (zeroBits(h, difficulty)) break;
+            if ((nonce & 0x3FFF) == 0x3FFF && -[start timeIntervalSinceNow] > kAnubisMaxSolveTime) {
+                NSLog(@"[Anubis] Time limit exceeded -> NO");
+                free(buf);
+                return NO;
+            }
         }
         free(buf);
         answer = [NSString stringWithFormat:@"response=%@&nonce=%u", [self hex:h], nonce];
-    } else if ([algo isEqualToString:@"preact"]) {
+    } else if ([algo isEqualToString:@"preact"] && difficulty * 0.08 < kAnubisMaxSolveTime) {
         [NSThread sleepForTimeInterval:difficulty * 0.08 + 0.2];
         const char *d = [data UTF8String];
         CC_SHA256(d, (CC_LONG)strlen(d), h);
         answer = [@"result=" stringByAppendingString:[self hex:h]];
-    } else if ([algo isEqualToString:@"metarefresh"]) {
+    } else if ([algo isEqualToString:@"metarefresh"] && difficulty * 0.8 < kAnubisMaxSolveTime) {
         [NSThread sleepForTimeInterval:difficulty * 0.8 + 0.2];
         answer = [@"challenge=" stringByAppendingString:data];
     } else {
-        NSLog(@"[Anubis] Unsupported algorithm=%@ -> NO", algo);
+        NSLog(@"[Anubis] Unsupported algorithm=%@ difficulty=%d -> NO", algo, difficulty);
         return NO;
     }
     

@@ -26,7 +26,8 @@ typedef void (^HRHTTPClientCompletionBlock)(NSData *data, NSHTTPURLResponse *res
 - (void)purgeRezkaCookies;
 
 // Единая проверка сессионных cookies и авторизация
-- (BOOL)hasSessionCookies;
+- (BOOL)hasSessionCookies; // есть любая сессия на текущем зеркале, в том числе без входа
+- (BOOL)isLoggedIn;        // на текущем зеркале выполнен вход в аккаунт
 - (void)loginWithUsername:(NSString *)username
                  password:(NSString *)password
                completion:(void (^)(BOOL success, NSError *error))completion;

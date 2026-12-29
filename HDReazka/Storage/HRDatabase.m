@@ -233,10 +233,11 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
             if (inf) movie.info = HRInfoWithoutProgressMarkers([NSString stringWithUTF8String:inf]);
             movie.isSeries = (isSer == 1);
             
-            NSString *sVal = s ? [NSString stringWithUTF8String:s] : (movie.isSeries ? @"1" : @"0");
-            NSString *eVal = e ? [NSString stringWithUTF8String:e] : (movie.isSeries ? @"1" : @"0");
-            NSString *trVal = tr ? [NSString stringWithUTF8String:tr] : @"0";
-            movie.rating = [NSString stringWithFormat:@"%@|%@|%@", sVal, eVal, trVal];
+            NSInteger defaultNumber = movie.isSeries ? 1 : 0;
+            movie.hasSavedSelection = YES;
+            movie.savedSeason = s ? [[NSString stringWithUTF8String:s] integerValue] : defaultNumber;
+            movie.savedEpisode = e ? [[NSString stringWithUTF8String:e] integerValue] : defaultNumber;
+            movie.savedTranslatorId = tr ? [[NSString stringWithUTF8String:tr] integerValue] : 0;
             
             [results addObject:movie];
         }
@@ -350,10 +351,11 @@ static NSString *HRInfoWithoutProgressMarkers(NSString *info)
             if (inf) movie.info = HRInfoWithoutProgressMarkers([NSString stringWithUTF8String:inf]);
             movie.isSeries = (isSer == 1);
             
-            NSString *sVal = s ? [NSString stringWithUTF8String:s] : (movie.isSeries ? @"1" : @"0");
-            NSString *eVal = e ? [NSString stringWithUTF8String:e] : (movie.isSeries ? @"1" : @"0");
-            NSString *trVal = tr ? [NSString stringWithUTF8String:tr] : @"0";
-            movie.rating = [NSString stringWithFormat:@"%@|%@|%@", sVal, eVal, trVal];
+            NSInteger defaultNumber = movie.isSeries ? 1 : 0;
+            movie.hasSavedSelection = YES;
+            movie.savedSeason = s ? [[NSString stringWithUTF8String:s] integerValue] : defaultNumber;
+            movie.savedEpisode = e ? [[NSString stringWithUTF8String:e] integerValue] : defaultNumber;
+            movie.savedTranslatorId = tr ? [[NSString stringWithUTF8String:tr] integerValue] : 0;
             
             [results addObject:movie];
         }

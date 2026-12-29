@@ -296,35 +296,20 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         _m3uExporter = [[HRM3UExporter alloc] init];
         _selectedQuality = [[NSUserDefaults standardUserDefaults] stringForKey:@"HR_DEFAULT_QUALITY"] ?: @"720p";
         
-        if (movie.rating && [movie.rating rangeOfString:@"|"].location != NSNotFound) {
-            NSArray *parts = [movie.rating componentsSeparatedByString:@"|"];
-            if (parts.count >= 2) {
-                _selectedSeason = [[parts objectAtIndex:0] integerValue];
-                _selectedEpisode = [[parts objectAtIndex:1] integerValue];
-            }
-            if (parts.count >= 3) {
-                _selectedTranslatorId = [[parts objectAtIndex:2] integerValue];
-            }
-        } else {
-            NSArray *allHist = [[HRDatabase sharedDatabase] allHistory];
-            for (HRMovie *histMovie in allHist) {
-                if ([histMovie.movieId isEqualToString:movie.movieId] && histMovie.rating && [histMovie.rating rangeOfString:@"|"].location != NSNotFound) {
-                    NSArray *parts = [histMovie.rating componentsSeparatedByString:@"|"];
-                    if (parts.count >= 2) {
-                        _selectedSeason = [[parts objectAtIndex:0] integerValue];
-                        _selectedEpisode = [[parts objectAtIndex:1] integerValue];
-                    }
-                    if (parts.count >= 3) {
-                        _selectedTranslatorId = [[parts objectAtIndex:2] integerValue];
-                    }
+        HRMovie *savedMovie = movie.hasSavedSelection ? movie : nil;
+        if (!savedMovie) {
+            for (HRMovie *histMovie in [[HRDatabase sharedDatabase] allHistory]) {
+                if ([histMovie.movieId isEqualToString:movie.movieId]) {
+                    savedMovie = histMovie;
                     break;
                 }
             }
-            
-            if (_selectedSeason <= 0) _selectedSeason = 1;
-            if (_selectedEpisode <= 0) _selectedEpisode = 1;
-            if (_selectedTranslatorId < 0) _selectedTranslatorId = 0;
         }
+        
+        // Для фильма сезон и серия сбросятся в 0, когда загрузится страница
+        _selectedSeason = MAX(savedMovie.savedSeason, 1);
+        _selectedEpisode = MAX(savedMovie.savedEpisode, 1);
+        _selectedTranslatorId = MAX(savedMovie.savedTranslatorId, 0);
     }
     return self;
 }

@@ -183,15 +183,38 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
 
 #pragma mark - Авторизация и управление сессией
 
+// Действующие cookies текущего зеркала: пустые, удалённые и просроченные не считаются
+- (NSArray *)validCookiesForCurrentMirror
+{
+    NSString *host = [[NSURL URLWithString:self.baseURLString] host];
+    NSMutableArray *result = [NSMutableArray array];
+    
+    for (NSHTTPCookie *c in [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookies]) {
+        if (![self isCookieDomain:c.domain matchesHost:host]) continue;
+        if ([c.value length] == 0 || [c.value isEqualToString:@"deleted"]) continue;
+        if (c.expiresDate && [c.expiresDate timeIntervalSinceNow] <= 0) continue;
+        [result addObject:c];
+    }
+    return result;
+}
+
 - (BOOL)hasSessionCookies
 {
-    NSArray *cookies = [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookies];
-    for (NSHTTPCookie *c in cookies) {
+    for (NSHTTPCookie *c in [self validCookiesForCurrentMirror]) {
         if ([[c name] isEqualToString:@"dle_user_id"] ||
             [[c name] isEqualToString:@"PHPSESSID"] ||
             [[c name] rangeOfString:@"anubis-auth"].location != NSNotFound) {
             return YES;
         }
+    }
+    return NO;
+}
+
+- (BOOL)isLoggedIn
+{
+    // PHPSESSID сайт выдаёт и гостям, поэтому признак входа только dle_user_id
+    for (NSHTTPCookie *c in [self validCookiesForCurrentMirror]) {
+        if ([[c name] isEqualToString:@"dle_user_id"] && [c.value integerValue] > 0) return YES;
     }
     return NO;
 }

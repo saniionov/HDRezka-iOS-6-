@@ -11,6 +11,12 @@
 @property (nonatomic, copy) NSString *rating;
 @property (nonatomic, assign) BOOL isSeries;
 
+// Сохранённый выбор из истории или избранного
+@property (nonatomic, assign) BOOL hasSavedSelection;
+@property (nonatomic, assign) NSInteger savedSeason;
+@property (nonatomic, assign) NSInteger savedEpisode;
+@property (nonatomic, assign) NSInteger savedTranslatorId;
+
 - (id)initWithDictionary:(NSDictionary *)dict;
 
 @end

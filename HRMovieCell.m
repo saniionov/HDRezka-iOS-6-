@@ -112,7 +112,7 @@
         self.subtitleLabel.text = @"Фильм";
     }
     
-    if ([movie.rating length] > 0 && [movie.rating rangeOfString:@"|"].location == NSNotFound) {
+    if ([movie.rating length] > 0) {
         self.subtitleLabel.text = [NSString stringWithFormat:@"★ %@ • %@", movie.rating, self.subtitleLabel.text];
     }
     

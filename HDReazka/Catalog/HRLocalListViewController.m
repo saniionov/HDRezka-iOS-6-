@@ -113,17 +113,11 @@
     HRMovie *movie = [self.items objectAtIndex:indexPath.row];
     [cell configureWithMovie:movie];
     
-    if (self.mode == HRLocalListModeHistory && movie.rating && [movie.rating rangeOfString:@"|"].location != NSNotFound) {
-        NSArray *parts = [movie.rating componentsSeparatedByString:@"|"];
-        if ([parts count] >= 2) {
-            NSInteger s = [[parts objectAtIndex:0] integerValue];
-            NSInteger e = [[parts objectAtIndex:1] integerValue];
-            
-            if (s > 0 && e > 0) {
-                cell.subtitleLabel.text = [NSString stringWithFormat:@"Сезон %ld, Серия %ld", (long)s, (long)e];
-            } else if ([movie.info length] > 0) {
-                cell.subtitleLabel.text = movie.info;
-            }
+    if (self.mode == HRLocalListModeHistory) {
+        if (movie.savedSeason > 0 && movie.savedEpisode > 0) {
+            cell.subtitleLabel.text = [NSString stringWithFormat:@"Сезон %ld, Серия %ld", (long)movie.savedSeason, (long)movie.savedEpisode];
+        } else if ([movie.info length] > 0) {
+            cell.subtitleLabel.text = movie.info;
         }
     }
     
