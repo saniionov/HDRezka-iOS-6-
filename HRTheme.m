@@ -5,38 +5,33 @@
 
 + (UIBarButtonItem *)createGlossyBarButtonWithTitle:(NSString *)title target:(id)target action:(SEL)action
 {
-    UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
-    btn.titleLabel.font = [UIFont boldSystemFontOfSize:12.0f];
-    [btn setTitle:title forState:UIControlStateNormal];
-    [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    [btn setTitleShadowColor:[UIColor colorWithWhite:0.0 alpha:0.6] forState:UIControlStateNormal];
-    btn.titleLabel.shadowOffset = CGSizeMake(0, -1);
-    
-    CGSize textSize = [title sizeWithFont:btn.titleLabel.font];
-    CGFloat btnW = MAX(textSize.width + 20.0f, 54.0f);
-    btn.frame = CGRectMake(0, 0, btnW, 30.0f);
-    
-    CAGradientLayer *grad = [CAGradientLayer layer];
-    grad.frame = btn.bounds;
-    grad.colors = @[
-                    (id)[UIColor colorWithRed:0.75 green:0.12 blue:0.12 alpha:1.0].CGColor,
-                    (id)[UIColor colorWithRed:0.48 green:0.05 blue:0.05 alpha:1.0].CGColor
-                    ];
-    grad.cornerRadius = 4.0f;
-    grad.borderWidth = 0.0f;
-    grad.borderColor = [UIColor clearColor].CGColor;
-    [btn.layer insertSublayer:grad atIndex:0];
-    
-    btn.layer.cornerRadius = 4.0f;
-    btn.layer.masksToBounds = YES;
-    btn.layer.borderWidth = 0.0f;
-    btn.layer.borderColor = [UIColor clearColor].CGColor;
-    
-    [btn addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
-    return [[UIBarButtonItem alloc] initWithCustomView:btn];
+    return [self glossyButtonWithTitle:title
+                           textPadding:20.0f
+                              minWidth:54.0f
+                              topColor:[UIColor colorWithRed:0.75 green:0.12 blue:0.12 alpha:1.0]
+                           bottomColor:[UIColor colorWithRed:0.48 green:0.05 blue:0.05 alpha:1.0]
+                                target:target
+                                action:action];
 }
 
 + (UIBarButtonItem *)createGlossyBackButtonWithTitle:(NSString *)title target:(id)target action:(SEL)action
+{
+    return [self glossyButtonWithTitle:title
+                           textPadding:18.0f
+                              minWidth:62.0f
+                              topColor:[UIColor colorWithRed:0.26 green:0.26 blue:0.26 alpha:1.0]
+                           bottomColor:[UIColor colorWithRed:0.12 green:0.12 blue:0.12 alpha:1.0]
+                                target:target
+                                action:action];
+}
+
++ (UIBarButtonItem *)glossyButtonWithTitle:(NSString *)title
+                               textPadding:(CGFloat)textPadding
+                                  minWidth:(CGFloat)minWidth
+                                  topColor:(UIColor *)topColor
+                               bottomColor:(UIColor *)bottomColor
+                                    target:(id)target
+                                    action:(SEL)action
 {
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
     btn.titleLabel.font = [UIFont boldSystemFontOfSize:12.0f];
@@ -46,14 +41,14 @@
     btn.titleLabel.shadowOffset = CGSizeMake(0, -1);
     
     CGSize textSize = [title sizeWithFont:btn.titleLabel.font];
-    CGFloat btnW = MAX(textSize.width + 18.0f, 62.0f);
+    CGFloat btnW = MAX(textSize.width + textPadding, minWidth);
     btn.frame = CGRectMake(0, 0, btnW, 30.0f);
     
     CAGradientLayer *grad = [CAGradientLayer layer];
     grad.frame = btn.bounds;
     grad.colors = @[
-                    (id)[UIColor colorWithRed:0.26 green:0.26 blue:0.26 alpha:1.0].CGColor,
-                    (id)[UIColor colorWithRed:0.12 green:0.12 blue:0.12 alpha:1.0].CGColor
+                    (id)topColor.CGColor,
+                    (id)bottomColor.CGColor
                     ];
     grad.cornerRadius = 4.0f;
     grad.borderWidth = 0.0f;

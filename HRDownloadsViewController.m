@@ -144,6 +144,40 @@
 
 #pragma mark - UI Setup (Адаптивная панель для iPad и iPhone)
 
+- (UIButton *)bottomBarButtonWithTitle:(NSString *)title
+                                 frame:(CGRect)frame
+                              topColor:(UIColor *)topColor
+                           bottomColor:(UIColor *)bottomColor
+                           borderColor:(UIColor *)borderColor
+                           shadowAlpha:(CGFloat)shadowAlpha
+                                action:(SEL)action
+{
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+    button.frame = frame;
+    button.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+    
+    CAGradientLayer *gradient = [CAGradientLayer layer];
+    gradient.frame = button.bounds;
+    gradient.colors = @[(id)topColor.CGColor,
+                        (id)bottomColor.CGColor];
+    gradient.cornerRadius = 6.0f;
+    [button.layer insertSublayer:gradient atIndex:0];
+    
+    button.layer.cornerRadius = 6.0f;
+    button.layer.borderWidth = 1.0f;
+    button.layer.borderColor = borderColor.CGColor;
+    button.layer.masksToBounds = YES;
+    
+    BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
+    button.titleLabel.font = [UIFont boldSystemFontOfSize:(isPad ? 15.0f : 13.0f)];
+    [button setTitle:title forState:UIControlStateNormal];
+    [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [button setTitleShadowColor:[UIColor colorWithWhite:0.0 alpha:shadowAlpha] forState:UIControlStateNormal];
+    button.titleLabel.shadowOffset = CGSizeMake(0, -1);
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
 - (void)setupCustomBottomBar
 {
     BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
@@ -184,53 +218,20 @@
     CGFloat totalW = (btnW * 2) + spacing;
     CGFloat startX = (self.view.bounds.size.width - totalW) / 2.0f;
     
-    // Кнопка Старт
-    UIButton *btnStart = [UIButton buttonWithType:UIButtonTypeCustom];
-    btnStart.frame = CGRectMake(startX, btnY, btnW, btnH);
-    btnStart.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
-    
-    CAGradientLayer *startGrad = [CAGradientLayer layer];
-    startGrad.frame = btnStart.bounds;
-    startGrad.colors = @[(id)[UIColor colorWithRed:0.85 green:0.15 blue:0.18 alpha:1.0].CGColor,
-                         (id)[UIColor colorWithRed:0.65 green:0.05 blue:0.08 alpha:1.0].CGColor];
-    startGrad.cornerRadius = 6.0f;
-    [btnStart.layer insertSublayer:startGrad atIndex:0];
-    
-    btnStart.layer.cornerRadius = 6.0f;
-    btnStart.layer.borderWidth = 1.0f;
-    btnStart.layer.borderColor = [UIColor colorWithRed:0.40 green:0.00 blue:0.00 alpha:1.0].CGColor;
-    btnStart.layer.masksToBounds = YES;
-    
-    btnStart.titleLabel.font = [UIFont boldSystemFontOfSize:(isPad ? 15.0f : 13.0f)];
-    [btnStart setTitle:@"Загрузить все" forState:UIControlStateNormal];
-    [btnStart setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    [btnStart setTitleShadowColor:[UIColor colorWithWhite:0.0 alpha:0.5] forState:UIControlStateNormal];
-    btnStart.titleLabel.shadowOffset = CGSizeMake(0, -1);
-    [btnStart addTarget:self action:@selector(startAllTapped) forControlEvents:UIControlEventTouchUpInside];
-    
-    // Кнопка Пауза
-    UIButton *btnPause = [UIButton buttonWithType:UIButtonTypeCustom];
-    btnPause.frame = CGRectMake(startX + btnW + spacing, btnY, btnW, btnH);
-    btnPause.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
-    
-    CAGradientLayer *pauseGrad = [CAGradientLayer layer];
-    pauseGrad.frame = btnPause.bounds;
-    pauseGrad.colors = @[(id)[UIColor colorWithRed:0.25 green:0.25 blue:0.25 alpha:1.0].CGColor,
-                         (id)[UIColor colorWithRed:0.12 green:0.12 blue:0.12 alpha:1.0].CGColor];
-    pauseGrad.cornerRadius = 6.0f;
-    [btnPause.layer insertSublayer:pauseGrad atIndex:0];
-    
-    btnPause.layer.cornerRadius = 6.0f;
-    btnPause.layer.borderWidth = 1.0f;
-    btnPause.layer.borderColor = [UIColor colorWithWhite:0.05 alpha:1.0].CGColor;
-    btnPause.layer.masksToBounds = YES;
-    
-    btnPause.titleLabel.font = [UIFont boldSystemFontOfSize:(isPad ? 15.0f : 13.0f)];
-    [btnPause setTitle:@"Остановить все" forState:UIControlStateNormal];
-    [btnPause setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    [btnPause setTitleShadowColor:[UIColor colorWithWhite:0.0 alpha:0.8] forState:UIControlStateNormal];
-    btnPause.titleLabel.shadowOffset = CGSizeMake(0, -1);
-    [btnPause addTarget:self action:@selector(pauseAllTapped) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *btnStart = [self bottomBarButtonWithTitle:@"Загрузить все"
+                                                  frame:CGRectMake(startX, btnY, btnW, btnH)
+                                               topColor:[UIColor colorWithRed:0.85 green:0.15 blue:0.18 alpha:1.0]
+                                            bottomColor:[UIColor colorWithRed:0.65 green:0.05 blue:0.08 alpha:1.0]
+                                            borderColor:[UIColor colorWithRed:0.40 green:0.00 blue:0.00 alpha:1.0]
+                                            shadowAlpha:0.5
+                                                 action:@selector(startAllTapped)];
+    UIButton *btnPause = [self bottomBarButtonWithTitle:@"Остановить все"
+                                                  frame:CGRectMake(startX + btnW + spacing, btnY, btnW, btnH)
+                                               topColor:[UIColor colorWithRed:0.25 green:0.25 blue:0.25 alpha:1.0]
+                                            bottomColor:[UIColor colorWithRed:0.12 green:0.12 blue:0.12 alpha:1.0]
+                                            borderColor:[UIColor colorWithWhite:0.05 alpha:1.0]
+                                            shadowAlpha:0.8
+                                                 action:@selector(pauseAllTapped)];
     
     [self.bottomCustomBar addSubview:btnStart];
     [self.bottomCustomBar addSubview:btnPause];
