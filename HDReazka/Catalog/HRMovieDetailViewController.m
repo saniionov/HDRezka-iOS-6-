@@ -6,6 +6,7 @@
 #import "HRDownloadManager.h"
 #import "HRTheme.h"
 #import "HRSelectionSheet.h"
+#import "HRMenuGradientCell.h"
 #import "HRM3UExporter.h"
 #import "HRGestureMoviePlayerViewController.h"
 #import <MediaPlayer/MediaPlayer.h>
@@ -49,179 +50,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         }
     }
     return [super hitTest:point withEvent:event];
-}
-
-@end
-
-#pragma mark - Кастомная ячейка меню
-
-@interface HRMenuGradientCell : UITableViewCell
-@property (nonatomic, strong) UIView *customBgView;
-@property (nonatomic, strong) UIView *customSelView;
-@property (nonatomic, strong) CAGradientLayer *normalGlossLayer;
-@property (nonatomic, strong) CAGradientLayer *selectedGlossLayer;
-
-@property (nonatomic, strong) UILabel *customTextLabel;
-@property (nonatomic, strong) UILabel *customDetailLabel;
-@property (nonatomic, strong) UIImageView *arrowImageView;
-@end
-
-@implementation HRMenuGradientCell
-
-- (id)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
-{
-    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
-    if (self) {
-        self.selectionStyle = UITableViewCellSelectionStyleNone;
-        self.accessoryType = UITableViewCellAccessoryNone;
-        
-        self.backgroundColor = [UIColor clearColor];
-        self.contentView.backgroundColor = [UIColor clearColor];
-        self.backgroundView = nil;
-        self.selectedBackgroundView = nil;
-        
-        CGFloat screenScale = [UIScreen mainScreen].scale;
-        BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
-        CGFloat menuFontSize = isPad ? 18.0f : 16.5f;
-        
-        _customBgView = [[UIView alloc] initWithFrame:self.bounds];
-        _customBgView.layer.cornerRadius = 9.0f;
-        _customBgView.layer.masksToBounds = YES;
-        _customBgView.layer.borderWidth = 0.0f;
-        _customBgView.backgroundColor = [UIColor clearColor];
-        
-        _normalGlossLayer = [CAGradientLayer layer];
-        _normalGlossLayer.contentsScale = screenScale;
-        _normalGlossLayer.locations = @[@(0.0f), @(1.0f)];
-        _normalGlossLayer.colors = @[
-                                     (id)[UIColor colorWithRed:0.180f green:0.180f blue:0.190f alpha:1.0f].CGColor,
-                                     (id)[UIColor colorWithRed:0.150f green:0.150f blue:0.161f alpha:1.0f].CGColor
-                                     ];
-        [_customBgView.layer insertSublayer:_normalGlossLayer atIndex:0];
-        
-        _customSelView = [[UIView alloc] initWithFrame:self.bounds];
-        _customSelView.layer.cornerRadius = 9.0f;
-        _customSelView.layer.masksToBounds = YES;
-        _customSelView.layer.borderWidth = 0.0f;
-        _customSelView.backgroundColor = [UIColor clearColor];
-        
-        _selectedGlossLayer = [CAGradientLayer layer];
-        _selectedGlossLayer.contentsScale = screenScale;
-        _selectedGlossLayer.locations = @[@(0.0f), @(1.0f)];
-        _selectedGlossLayer.colors = @[
-                                       (id)[UIColor colorWithRed:0.110f green:0.110f blue:0.120f alpha:1.0f].CGColor,
-                                       (id)[UIColor colorWithRed:0.110f green:0.110f blue:0.120f alpha:1.0f].CGColor
-                                       ];
-        [_customSelView.layer insertSublayer:_selectedGlossLayer atIndex:0];
-        
-        [self addSubview:_customBgView];
-        [self addSubview:_customSelView];
-        _customSelView.hidden = YES;
-        
-        _customTextLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-        _customTextLabel.backgroundColor = [UIColor clearColor];
-        _customTextLabel.font = [UIFont boldSystemFontOfSize:menuFontSize];
-        _customTextLabel.textColor = [UIColor colorWithWhite:0.92f alpha:1.0f];
-        _customTextLabel.shadowColor = [UIColor clearColor];
-        _customTextLabel.shadowOffset = CGSizeZero;
-        [_customBgView addSubview:_customTextLabel];
-        
-        _customDetailLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-        _customDetailLabel.backgroundColor = [UIColor clearColor];
-        _customDetailLabel.font = [UIFont boldSystemFontOfSize:menuFontSize];
-        _customDetailLabel.textColor = [UIColor colorWithRed:0.95f green:0.25f blue:0.25f alpha:1.0f];
-        _customDetailLabel.shadowColor = [UIColor clearColor];
-        _customDetailLabel.shadowOffset = CGSizeZero;
-        _customDetailLabel.textAlignment = NSTextAlignmentRight;
-        [_customBgView addSubview:_customDetailLabel];
-        
-        _arrowImageView = [[UIImageView alloc] initWithFrame:CGRectZero];
-        _arrowImageView.contentMode = UIViewContentModeCenter;
-        _arrowImageView.image = [self drawDisclosureIndicator];
-        [_customBgView addSubview:_arrowImageView];
-    }
-    return self;
-}
-
-- (void)setHighlighted:(BOOL)highlighted animated:(BOOL)animated
-{
-    [super setHighlighted:highlighted animated:animated];
-    self.customSelView.hidden = !highlighted;
-}
-
-- (void)setSelected:(BOOL)selected animated:(BOOL)animated
-{
-    [super setSelected:selected animated:animated];
-    self.customSelView.hidden = !selected;
-}
-
-- (void)layoutSubviews
-{
-    [super layoutSubviews];
-    
-    BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
-    
-    CGRect btnFrame;
-    if (isPad) {
-        CGFloat pad = 28.0f;
-        CGFloat posterW = 250.0f;
-        CGFloat columnGap = 20.0f;
-        
-        CGFloat rightX = pad + posterW + columnGap;
-        CGFloat rightW = self.bounds.size.width - rightX - pad;
-        btnFrame = CGRectMake(rightX, 0.0f, rightW, self.bounds.size.height);
-    } else {
-        CGFloat sideMargin = 10.0f;
-        btnFrame = CGRectMake(sideMargin,
-                              0.0f,
-                              self.bounds.size.width - (sideMargin * 2.0f),
-                              self.bounds.size.height);
-    }
-    
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    self.customBgView.frame = btnFrame;
-    self.customSelView.frame = btnFrame;
-    self.normalGlossLayer.frame = self.customBgView.bounds;
-    self.selectedGlossLayer.frame = self.customSelView.bounds;
-    [CATransaction commit];
-    
-    CGFloat w = btnFrame.size.width;
-    CGFloat h = btnFrame.size.height;
-    CGFloat innerPad = isPad ? 16.0f : 12.0f;
-    
-    CGFloat arrowW = isPad ? 12.0f : 10.0f;
-    CGFloat arrowH = isPad ? 16.0f : 14.0f;
-    CGFloat arrowX = w - innerPad - arrowW;
-    self.arrowImageView.frame = CGRectMake(arrowX, floorf((h - arrowH) / 2.0f), arrowW, arrowH);
-    
-    CGSize titleSize = [self.customTextLabel.text sizeWithFont:self.customTextLabel.font];
-    CGFloat titleW = ceilf(titleSize.width);
-    self.customTextLabel.frame = CGRectMake(innerPad, 0.0f, titleW, h);
-    
-    CGFloat detailX = innerPad + titleW + 8.0f;
-    CGFloat detailW = arrowX - 6.0f - detailX;
-    if (detailW < 0.0f) detailW = 0.0f;
-    self.customDetailLabel.frame = CGRectMake(detailX, 0.0f, detailW, h);
-}
-
-- (UIImage *)drawDisclosureIndicator
-{
-    BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
-    CGSize size = CGSizeMake(isPad ? 12.0f : 10.0f, isPad ? 16.0f : 14.0f);
-    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0f);
-    UIBezierPath *path = [UIBezierPath bezierPath];
-    [path moveToPoint:CGPointMake(2.0f, 2.0f)];
-    [path addLineToPoint:CGPointMake(size.width - 3.0f, size.height / 2.0f)];
-    [path addLineToPoint:CGPointMake(2.0f, size.height - 2.0f)];
-    path.lineWidth = 2.0f;
-    path.lineCapStyle = kCGLineCapRound;
-    path.lineJoinStyle = kCGLineJoinRound;
-    [[UIColor colorWithWhite:0.55f alpha:1.0f] setStroke];
-    [path stroke];
-    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return img;
 }
 
 @end
@@ -281,8 +109,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
 - (void)normalizeSeasonAndEpisodeSelection;
 - (void)requestVideoStreams;
 - (void)updatePadPlayButtonTitle;
-- (UIImage *)drawPlayIconWithColor:(UIColor *)color size:(CGSize)size;
-- (UIImage *)drawDownloadIconWithColor:(UIColor *)color size:(CGSize)size;
 
 @end
 
@@ -435,7 +261,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         self.padPlayButton.layer.masksToBounds = YES;
         self.padPlayButton.titleLabel.font = [UIFont boldSystemFontOfSize:16.0f];
         [self.padPlayButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        [self.padPlayButton setImage:[self drawPlayIconWithColor:[UIColor whiteColor] size:CGSizeMake(20.0f, 20.0f)] forState:UIControlStateNormal];
+        [self.padPlayButton setImage:[HRTheme playIconWithColor:[UIColor whiteColor] size:CGSizeMake(20.0f, 20.0f)] forState:UIControlStateNormal];
         self.padPlayButton.imageEdgeInsets = UIEdgeInsetsMake(0, -8, 0, 8);
         [self.padPlayButton addTarget:self action:@selector(playCurrentVideoInPlayer) forControlEvents:UIControlEventTouchUpInside];
         
@@ -448,7 +274,7 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         self.padDownloadButton.titleLabel.font = [UIFont boldSystemFontOfSize:16.0f];
         [self.padDownloadButton setTitleColor:[UIColor colorWithWhite:0.92f alpha:1.0f] forState:UIControlStateNormal];
         [self.padDownloadButton setTitle:@"Скачать / Плейлист" forState:UIControlStateNormal];
-        [self.padDownloadButton setImage:[self drawDownloadIconWithColor:[UIColor colorWithWhite:0.92f alpha:1.0f] size:CGSizeMake(20.0f, 20.0f)] forState:UIControlStateNormal];
+        [self.padDownloadButton setImage:[HRTheme downloadIconWithColor:[UIColor colorWithWhite:0.92f alpha:1.0f] size:CGSizeMake(20.0f, 20.0f)] forState:UIControlStateNormal];
         self.padDownloadButton.imageEdgeInsets = UIEdgeInsetsMake(0, -8, 0, 8);
         [self.padDownloadButton addTarget:self action:@selector(showExportMenu) forControlEvents:UIControlEventTouchUpInside];
         
@@ -557,45 +383,6 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         [[HRDatabase sharedDatabase] addFavorite:self.movie season:sStr episode:eStr translatorId:tStr];
     }
     [self updateFavoriteButtonStyle];
-}
-
-#pragma mark - Значки для кнопок действий
-
-- (UIImage *)drawPlayIconWithColor:(UIColor *)color size:(CGSize)size
-{
-    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0f);
-    UIBezierPath *path = [UIBezierPath bezierPath];
-    [path moveToPoint:CGPointMake(3.0f, 2.0f)];
-    [path addLineToPoint:CGPointMake(size.width - 2.0f, size.height / 2.0f)];
-    [path addLineToPoint:CGPointMake(3.0f, size.height - 2.0f)];
-    [path closePath];
-    [color setFill];
-    [path fill];
-    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return img;
-}
-
-- (UIImage *)drawDownloadIconWithColor:(UIColor *)color size:(CGSize)size
-{
-    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0f);
-    UIBezierPath *path = [UIBezierPath bezierPath];
-    CGFloat midX = size.width / 2.0f;
-    [path moveToPoint:CGPointMake(midX - 3.0f, 2.0f)];
-    [path addLineToPoint:CGPointMake(midX + 3.0f, 2.0f)];
-    [path addLineToPoint:CGPointMake(midX + 3.0f, size.height - 9.0f)];
-    [path addLineToPoint:CGPointMake(midX + 7.5f, size.height - 9.0f)];
-    [path addLineToPoint:CGPointMake(midX, size.height - 2.5f)];
-    [path addLineToPoint:CGPointMake(midX - 7.5f, size.height - 9.0f)];
-    [path addLineToPoint:CGPointMake(midX - 3.0f, size.height - 9.0f)];
-    [path closePath];
-    UIBezierPath *bar = [UIBezierPath bezierPathWithRect:CGRectMake(2.0f, size.height - 2.5f, size.width - 4.0f, 2.0f)];
-    [path appendPath:bar];
-    [color setFill];
-    [path fill];
-    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return img;
 }
 
 #pragma mark - Загрузка страницы и потоков
@@ -1112,11 +899,11 @@ typedef NS_ENUM(NSInteger, HRDetailSectionType) {
         if (type == HRDetailSectionPlay) {
             btnView.backgroundColor = [UIColor colorWithRed:0.449f green:0.030f blue:0.047f alpha:1.0f];
             titleLbl.textColor = [UIColor whiteColor];
-            iconView.image = [self drawPlayIconWithColor:[UIColor whiteColor] size:iconSize];
+            iconView.image = [HRTheme playIconWithColor:[UIColor whiteColor] size:iconSize];
         } else {
             btnView.backgroundColor = [UIColor colorWithRed:0.150f green:0.150f blue:0.161f alpha:1.0f];
             titleLbl.textColor = [UIColor colorWithWhite:0.92f alpha:1.0f];
-            iconView.image = [self drawDownloadIconWithColor:[UIColor colorWithWhite:0.92f alpha:1.0f] size:iconSize];
+            iconView.image = [HRTheme downloadIconWithColor:[UIColor colorWithWhite:0.92f alpha:1.0f] size:iconSize];
         }
         
         return cell;

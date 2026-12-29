@@ -22,4 +22,8 @@
 + (UIImage *)tabBarIconHistory;
 + (UIImage *)tabBarIconSettings;
 
+// Значки кнопок «Смотреть» и «Скачать» в карточке
++ (UIImage *)playIconWithColor:(UIColor *)color size:(CGSize)size;
++ (UIImage *)downloadIconWithColor:(UIColor *)color size:(CGSize)size;
+
 @end

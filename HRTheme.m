@@ -265,4 +265,43 @@
     return img;
 }
 
+#pragma mark - Значки кнопок карточки
+
++ (UIImage *)playIconWithColor:(UIColor *)color size:(CGSize)size
+{
+    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0f);
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    [path moveToPoint:CGPointMake(3.0f, 2.0f)];
+    [path addLineToPoint:CGPointMake(size.width - 2.0f, size.height / 2.0f)];
+    [path addLineToPoint:CGPointMake(3.0f, size.height - 2.0f)];
+    [path closePath];
+    [color setFill];
+    [path fill];
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return img;
+}
+
++ (UIImage *)downloadIconWithColor:(UIColor *)color size:(CGSize)size
+{
+    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0f);
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    CGFloat midX = size.width / 2.0f;
+    [path moveToPoint:CGPointMake(midX - 3.0f, 2.0f)];
+    [path addLineToPoint:CGPointMake(midX + 3.0f, 2.0f)];
+    [path addLineToPoint:CGPointMake(midX + 3.0f, size.height - 9.0f)];
+    [path addLineToPoint:CGPointMake(midX + 7.5f, size.height - 9.0f)];
+    [path addLineToPoint:CGPointMake(midX, size.height - 2.5f)];
+    [path addLineToPoint:CGPointMake(midX - 7.5f, size.height - 9.0f)];
+    [path addLineToPoint:CGPointMake(midX - 3.0f, size.height - 9.0f)];
+    [path closePath];
+    UIBezierPath *bar = [UIBezierPath bezierPathWithRect:CGRectMake(2.0f, size.height - 2.5f, size.width - 4.0f, 2.0f)];
+    [path appendPath:bar];
+    [color setFill];
+    [path fill];
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return img;
+}
+
 @end
