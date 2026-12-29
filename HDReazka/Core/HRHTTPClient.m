@@ -1,7 +1,4 @@
 #import "HRHTTPClient.h"
-#import "HRDatabase.h"
-#import "HRDownloadManager.h"
-#import "HRImageCache.h"
 #import "AnubisSolver.h"
 
 static NSString * const kHRStoredAuthModeKey = @"HRStoredAuthModeKey";
@@ -255,7 +252,7 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
     }];
 }
 
-#pragma mark - Сервисные методы сброса данных
+#pragma mark - Сброс авторизации
 
 - (void)performAuthReset
 {
@@ -265,62 +262,6 @@ static NSString * const kHRStoredPublicUAKey = @"HR_STORED_PUBLIC_USER_AGENT";
     [defaults synchronize];
     
     [self purgeRezkaCookies];
-}
-
-- (BOOL)performFullApplicationResetWithErrorMessage:(NSString **)outErrorMessage
-{
-    HRDatabase *database = [HRDatabase sharedDatabase];
-    if (![database closeDatabase]) {
-        if (outErrorMessage) {
-            *outErrorMessage = @"Не удалось безопасно закрыть базу данных. Повторите попытку после перезапуска приложения.";
-        }
-        return NO;
-    }
-    
-    if (![[HRDownloadManager sharedManager] clearAllDownloads]) {
-        [database setupDatabase];
-        if (outErrorMessage) {
-            *outErrorMessage = @"Не удалось безопасно очистить загрузки. База данных оставлена без изменений; попробуйте ещё раз.";
-        }
-        return NO;
-    }
-    
-    NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
-    NSString *docDir = ([paths count] > 0) ? [paths objectAtIndex:0] : nil;
-    NSString *dbPath = [docDir stringByAppendingPathComponent:@"hdrezka_storage.sqlite"];
-    
-    NSError *dbError = nil;
-    NSFileManager *fileManager = [NSFileManager defaultManager];
-    if ([fileManager fileExistsAtPath:dbPath] &&
-        ![fileManager removeItemAtPath:dbPath error:&dbError]) {
-        [database setupDatabase];
-        if (outErrorMessage) {
-            *outErrorMessage = @"Не удалось удалить файл базы данных. Загрузки уже остановлены и очищены; остальные настройки и авторизация сохранены.";
-        }
-        return NO;
-    }
-    
-    [database setupDatabase];
-    
-    NSString *appDomain = [[NSBundle mainBundle] bundleIdentifier];
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    if (appDomain) {
-        [defaults removePersistentDomainForName:appDomain];
-    }
-    [defaults synchronize];
-    
-    NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
-    for (NSHTTPCookie *cookie in [storage cookies]) {
-        [storage deleteCookie:cookie];
-    }
-    
-    [[HRImageCache sharedCache] clearCache];
-    
-    self.authMode = HRAuthModePersonal;
-    self.baseURLString = @"https://rezka.fi";
-    self.customUserAgent = kHRPublicUserAgent;
-    
-    return YES;
 }
 
 #pragma mark - Выполнение сетевых запросов

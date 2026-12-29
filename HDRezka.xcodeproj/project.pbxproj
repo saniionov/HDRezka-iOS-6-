@@ -59,6 +59,8 @@
 		22EB52FB308A202800462945 /* HRImageCache.m in Sources */ = {isa = PBXBuildFile; fileRef = 22EB52FA308A202800462945 /* HRImageCache.m */; };
 		22EB52FE308A6DBC00462945 /* HRDownloadTask.m in Sources */ = {isa = PBXBuildFile; fileRef = 22EB52FD308A6DBC00462945 /* HRDownloadTask.m */; };
 		22EB5301308A6DF800462945 /* HRDownloadManager.m in Sources */ = {isa = PBXBuildFile; fileRef = 22EB5300308A6DF800462945 /* HRDownloadManager.m */; };
+		22F5A0F230FF0000000F0001 /* HRApplicationReset.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A0F130FF0000000F0001 /* HRApplicationReset.m */; };
+		22F5A0E230FE0000000E0001 /* HRBackgroundAudio.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A0E130FE0000000E0001 /* HRBackgroundAudio.m */; };
 		22F167BD308D01F70014AE50 /* Icon-72.png in Resources */ = {isa = PBXBuildFile; fileRef = 22F167BC308D01F70014AE50 /* Icon-72.png */; };
 		22F167BF308D01FD0014AE50 /* Icon-72@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 22F167BE308D01FD0014AE50 /* Icon-72@2x.png */; };
 		22F167C1308D02070014AE50 /* Icon-Small-40.png in Resources */ = {isa = PBXBuildFile; fileRef = 22F167C0308D02070014AE50 /* Icon-Small-40.png */; };
@@ -168,7 +170,11 @@
 		22EB52FC308A6DBC00462945 /* HRDownloadTask.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRDownloadTask.h; sourceTree = "<group>"; };
 		22EB52FD308A6DBC00462945 /* HRDownloadTask.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRDownloadTask.m; sourceTree = "<group>"; };
 		22EB52FF308A6DF800462945 /* HRDownloadManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRDownloadManager.h; sourceTree = "<group>"; };
+		22F5A0F030FF0000000F0001 /* HRApplicationReset.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRApplicationReset.h; sourceTree = "<group>"; };
+		22F5A0E030FE0000000E0001 /* HRBackgroundAudio.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRBackgroundAudio.h; sourceTree = "<group>"; };
 		22EB5300308A6DF800462945 /* HRDownloadManager.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRDownloadManager.m; sourceTree = "<group>"; };
+		22F5A0F130FF0000000F0001 /* HRApplicationReset.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRApplicationReset.m; sourceTree = "<group>"; };
+		22F5A0E130FE0000000E0001 /* HRBackgroundAudio.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRBackgroundAudio.m; sourceTree = "<group>"; };
 		22F167BC308D01F70014AE50 /* Icon-72.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Icon-72.png"; sourceTree = "<group>"; };
 		22F167BE308D01FD0014AE50 /* Icon-72@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Icon-72@2x.png"; sourceTree = "<group>"; };
 		22F167C0308D02070014AE50 /* Icon-Small-40.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Icon-Small-40.png"; sourceTree = "<group>"; };
@@ -249,7 +255,11 @@
 				22EB52FC308A6DBC00462945 /* HRDownloadTask.h */,
 				22EB52FD308A6DBC00462945 /* HRDownloadTask.m */,
 				22EB52FF308A6DF800462945 /* HRDownloadManager.h */,
+				22F5A0F030FF0000000F0001 /* HRApplicationReset.h */,
+				22F5A0E030FE0000000E0001 /* HRBackgroundAudio.h */,
 				22EB5300308A6DF800462945 /* HRDownloadManager.m */,
+				22F5A0F130FF0000000F0001 /* HRApplicationReset.m */,
+				22F5A0E130FE0000000E0001 /* HRBackgroundAudio.m */,
 				22CD0B80309299B60092BE43 /* HRSelectionSheet.h */,
 				22CD0B81309299B60092BE43 /* HRSelectionSheet.m */,
 				22CD0B83309299E80092BE43 /* HRM3UExporter.h */,
@@ -589,6 +599,8 @@
 				22EB52FB308A202800462945 /* HRImageCache.m in Sources */,
 				22EB52FE308A6DBC00462945 /* HRDownloadTask.m in Sources */,
 				22EB5301308A6DF800462945 /* HRDownloadManager.m in Sources */,
+				22F5A0F230FF0000000F0001 /* HRApplicationReset.m in Sources */,
+				22F5A0E230FE0000000E0001 /* HRBackgroundAudio.m in Sources */,
 				22D5C09A308A74FF00A7C990 /* HRDownloadsViewController.m in Sources */,
 				22914A48308BCB6E00D069F9 /* HRPublicAuthViewController.m in Sources */,
 				22F167D6308D43E70014AE50 /* HRWelcomeViewController.m in Sources */,

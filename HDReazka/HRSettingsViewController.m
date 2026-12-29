@@ -1,5 +1,6 @@
 #import "HRSettingsViewController.h"
 #import "HRHTTPClient.h"
+#import "HRApplicationReset.h"
 #import "HRPublicAuthViewController.h"
 #import "HRWelcomeViewController.h"
 #import "AnubisSolver.h"
@@ -703,7 +704,7 @@ typedef NS_ENUM(NSInteger, HRSettingsSection) {
                      message:@"Сохранённые данные входа и сессия HDRezka удалены. При следующем входе введите логин и пароль заново."];
     } else if (alertView.tag == 999) {
         NSString *errorMsg = nil;
-        if (![[HRHTTPClient sharedClient] performFullApplicationResetWithErrorMessage:&errorMsg]) {
+        if (![HRApplicationReset performWithErrorMessage:&errorMsg]) {
             [self showAlertTitle:@"Сброс не выполнен" message:errorMsg ?: @"Произошла ошибка при сбросе данных."];
             return;
         }

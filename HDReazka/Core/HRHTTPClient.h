@@ -32,9 +32,8 @@ typedef void (^HRHTTPClientCompletionBlock)(NSData *data, NSHTTPURLResponse *res
                  password:(NSString *)password
                completion:(void (^)(BOOL success, NSError *error))completion;
 
-// Сервисные методы сброса данных
+// Удаляет логин, пароль и cookies зеркала. Полный сброс приложения: HRApplicationReset
 - (void)performAuthReset;
-- (BOOL)performFullApplicationResetWithErrorMessage:(NSString **)outErrorMessage;
 
 - (void)GET:(NSString *)path
  parameters:(NSDictionary *)parameters

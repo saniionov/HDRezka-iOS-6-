@@ -1,8 +1,8 @@
 #import "HRDownloadManager.h"
+#import "HRBackgroundAudio.h"
 #import "HRHTTPClient.h"
 #import "HRStreamResolver.h"
 #import <UIKit/UIKit.h>
-#import <AVFoundation/AVFoundation.h>
 #import <dlfcn.h>
 #import <limits.h>
 
@@ -31,8 +31,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
 @property (nonatomic, strong) NSMutableDictionary *linkRequests;
 
 // Бесконечный фоновый аудиоплеер для обхода 10-минутного лимита
-@property (nonatomic, strong) AVAudioPlayer *silentAudioPlayer;
-@property (nonatomic, assign) BOOL audioSessionActivated;
+@property (nonatomic, strong) HRBackgroundAudio *backgroundAudio;
 
 @end
 
@@ -70,7 +69,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
         
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(handleBackgroundAudioSettingChange:) name:@"HRBackgroundAudioSettingChanged" object:nil];
         
-        [self setupSilentAudioPlayer];
+        _backgroundAudio = [HRBackgroundAudio sharedAudio];
         [self restoreExistingDownloads];
     }
     return self;
@@ -81,116 +80,17 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-#pragma mark - Генерация и настройка Silent Audio Loop
+#pragma mark - Настройка фоновой загрузки
 
 - (void)handleBackgroundAudioSettingChange:(NSNotification *)note
 {
     BOOL isEnabled = [note.object boolValue];
     NSLog(@"[HRDownloadManager] Получено уведомление о фоновом аудио: %@", isEnabled ? @"ВКЛЮЧИТЬ" : @"ОТКЛЮЧИТЬ");
     
-    if (isEnabled) {
-        if (!self.silentAudioPlayer) {
-            [self setupSilentAudioPlayer];
-            NSLog(@"[HRDownloadManager] SilentAudioPlayer создан.");
-        } else {
-            NSLog(@"[HRDownloadManager] SilentAudioPlayer уже активен.");
-        }
-    } else {
-        if (self.silentAudioPlayer) {
-            [self.silentAudioPlayer stop];
-            self.silentAudioPlayer = nil;
-            NSLog(@"[HRDownloadManager] SilentAudioPlayer остановлен и освобожден.");
-        } else {
-            NSLog(@"[HRDownloadManager] SilentAudioPlayer уже был отключен.");
-        }
-    }
+    [self.backgroundAudio setEnabled:isEnabled];
     
     // Настройка действует сразу, даже если загрузка уже идёт
     [self updatePowerAssertionState];
-}
-
-- (void)setVideoPlayerVisible:(BOOL)visible
-{
-    _videoPlayerVisible = visible;
-    if (visible) {
-        // Звук видео не должен зависеть от переключателя беззвучного режима
-        [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
-    } else {
-        [self releaseAudioSessionIfPossible];
-    }
-}
-
-- (void)releaseAudioSessionIfPossible
-{
-    if (!self.audioSessionActivated || self.videoPlayerVisible || self.silentAudioPlayer.isPlaying) return;
-    
-    [[AVAudioSession sharedInstance] setActive:NO error:nil];
-    self.audioSessionActivated = NO;
-}
-
-- (void)setupSilentAudioPlayer
-{
-    BOOL isBgEnabled = [[NSUserDefaults standardUserDefaults] boolForKey:@"HR_BACKGROUND_AUDIO_ENABLED"];
-    if (!isBgEnabled) return;
-    
-    // Программная генерация 1-секундного тишайшего WAV-файла (PCM, 8000 Hz, 16 bit, Mono)
-    NSData *wavData = [self generateSilentWAVData];
-    if (!wavData) return;
-    
-    NSError *error = nil;
-    _silentAudioPlayer = [[AVAudioPlayer alloc] initWithData:wavData error:&error];
-    if (!_silentAudioPlayer || error) {
-        NSLog(@"[HRDownloadManager] Ошибка инициализации фонового плеера тишины: %@", error);
-        return;
-    }
-    
-    _silentAudioPlayer.numberOfLoops = -1; // Бесконечный цикл воспроизведения
-    _silentAudioPlayer.volume = 0.01f;     // Минимальная громкость для удержания аудио-сессии iOS
-    [_silentAudioPlayer prepareToPlay];
-}
-
-- (NSData *)generateSilentWAVData
-{
-    const uint32_t sampleRate = 8000;
-    const uint16_t numChannels = 1;
-    const uint16_t bitsPerSample = 16;
-    const uint32_t numSamples = sampleRate; // 1 секунда звука
-    const uint32_t dataSize = numSamples * numChannels * (bitsPerSample / 8);
-    const uint32_t chunkSize = 36 + dataSize;
-    
-    NSMutableData *data = [NSMutableData dataWithCapacity:44 + dataSize];
-    
-    // RIFF Header
-    [data appendBytes:"RIFF" length:4];
-    [data appendBytes:&chunkSize length:4];
-    [data appendBytes:"WAVE" length:4];
-    
-    // fmt Subchunk
-    [data appendBytes:"fmt " length:4];
-    uint32_t subchunk1Size = 16;
-    uint16_t audioFormat = 1; // PCM
-    uint32_t byteRate = sampleRate * numChannels * (bitsPerSample / 8);
-    uint16_t blockAlign = numChannels * (bitsPerSample / 8);
-    
-    [data appendBytes:&subchunk1Size length:4];
-    [data appendBytes:&audioFormat length:2];
-    [data appendBytes:&numChannels length:2];
-    [data appendBytes:&sampleRate length:4];
-    [data appendBytes:&byteRate length:4];
-    [data appendBytes:&blockAlign length:2];
-    [data appendBytes:&bitsPerSample length:2];
-    
-    // data Subchunk (заполнен нулями — чистая тишина)
-    [data appendBytes:"data" length:4];
-    [data appendBytes:&dataSize length:4];
-    
-    void *zeroBytes = calloc(1, dataSize);
-    if (zeroBytes) {
-        [data appendBytes:zeroBytes length:dataSize];
-        free(zeroBytes);
-    }
-    
-    return data;
 }
 
 #pragma mark - Сохранение Состояния (База Метаданных)
@@ -434,22 +334,11 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
         }
         
         // 3. Silent Audio: бесконечная работа при свернутом приложении (кнопка Home)
-        if (self.silentAudioPlayer && !self.silentAudioPlayer.isPlaying) {
-            AVAudioSession *session = [AVAudioSession sharedInstance];
-            [session setCategory:AVAudioSessionCategoryPlayback error:nil];
-            [session setActive:YES error:nil];
-            self.audioSessionActivated = YES;
-            
-            [self.silentAudioPlayer play];
-            NSLog(@"[Background Audio] Бесконечный фоновый аудиоплеер запущен.");
-        }
+        [self.backgroundAudio play];
         
     } else {
         // Загрузок нет: освобождаем ресурсы
-        if (self.silentAudioPlayer && self.silentAudioPlayer.isPlaying) {
-            [self.silentAudioPlayer pause];
-            NSLog(@"[Background Audio] Фоновый аудиоплеер остановлен.");
-        }
+        [self.backgroundAudio pause];
         
         if (self.powerAssertion != 0 && pfn_IOPMAssertionRelease != NULL) {
             pfn_IOPMAssertionRelease(self.powerAssertion);
@@ -463,7 +352,7 @@ static IOReturn (*pfn_IOPMAssertionRelease)(IOPMAssertionID) = NULL;
         }
     }
     
-    [self releaseAudioSessionIfPossible];
+    [self.backgroundAudio releaseSessionIfPossible];
 }
 
 #pragma mark - Логика Очереди (Queue Limit)
