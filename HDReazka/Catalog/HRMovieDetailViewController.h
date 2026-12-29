@@ -1,8 +1,9 @@
 #import <UIKit/UIKit.h>
+#import "HRViewControllers.h"
 
 @class HRMovie;
 
-@interface HRMovieDetailViewController : UIViewController
+@interface HRMovieDetailViewController : HRViewController
 
 @property (nonatomic, strong) HRMovie *movie;
 

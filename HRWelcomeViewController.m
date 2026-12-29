@@ -110,7 +110,12 @@ static NSString * const HRWelcomeDidReadKey = @"HR_WELCOME_DID_READ_V1";
     if ([text length] == 0) {
         text = [NSString stringWithFormat:@"Не удалось загрузить %@.txt.\n\nДобавьте файл в ресурсы приложения через Xcode и убедитесь, что он включён в Target Membership.", fileName];
     }
-    textView.attributedText = [self styledWelcomeText:text];
+    // attributedText появился только в iOS 6; на iOS 5 показываем обычный текст
+    if ([textView respondsToSelector:@selector(setAttributedText:)]) {
+        textView.attributedText = [self styledWelcomeText:text];
+    } else {
+        textView.text = text;
+    }
 }
 
 - (NSAttributedString *)styledWelcomeText:(NSString *)text
@@ -120,7 +125,7 @@ static NSString * const HRWelcomeDidReadKey = @"HR_WELCOME_DID_READ_V1";
     [result addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:14.0] range:all];
     [result addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithWhite:0.90 alpha:1.0] range:all];
     
-    NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
+    NSMutableParagraphStyle *paragraph = [[NSClassFromString(@"NSMutableParagraphStyle") alloc] init];
     paragraph.lineSpacing = 3.0;
     paragraph.paragraphSpacing = 5.0;
     [result addAttribute:NSParagraphStyleAttributeName value:paragraph range:all];

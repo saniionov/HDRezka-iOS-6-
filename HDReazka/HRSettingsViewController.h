@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
+#import "HRViewControllers.h"
 
-@interface HRSettingsViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
+@interface HRSettingsViewController : HRViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
 
 @property (nonatomic, strong) UITableView *tableView;
 

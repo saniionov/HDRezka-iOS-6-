@@ -1,11 +1,12 @@
 #import <UIKit/UIKit.h>
+#import "HRViewControllers.h"
 
 typedef enum {
     HRLocalListModeFavorites = 0,
     HRLocalListModeHistory   = 1
 } HRLocalListMode;
 
-@interface HRLocalListViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate>
+@interface HRLocalListViewController : HRViewController <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate>
 
 @property (nonatomic, assign) HRLocalListMode mode;
 @property (nonatomic, strong) UITableView *tableView;

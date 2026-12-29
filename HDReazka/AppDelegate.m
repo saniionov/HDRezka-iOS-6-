@@ -7,6 +7,7 @@
 #import "HRTheme.h"
 #import "HRWelcomeViewController.h"
 #import "HRCustomTabBar.h"
+#import "HRViewControllers.h"
 #import <stdio.h>
 
 @interface AppDelegate () <HRCustomTabBarDelegate>
@@ -72,7 +73,7 @@ didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
     [[HRCatalogViewController alloc] init];
     
     UINavigationController *navCatalog =
-    [[UINavigationController alloc]
+    [[HRNavigationController alloc]
      initWithRootViewController:catalogVC];
     
     // Вкладка 2: Избранное
@@ -81,7 +82,7 @@ didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
      initWithMode:HRLocalListModeFavorites];
     
     UINavigationController *navFavorites =
-    [[UINavigationController alloc]
+    [[HRNavigationController alloc]
      initWithRootViewController:favoritesVC];
     
     // Вкладка 3: История
@@ -90,7 +91,7 @@ didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
      initWithMode:HRLocalListModeHistory];
     
     UINavigationController *navHistory =
-    [[UINavigationController alloc]
+    [[HRNavigationController alloc]
      initWithRootViewController:historyVC];
     
     // Вкладка 4: Настройки
@@ -98,11 +99,11 @@ didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
     [[HRSettingsViewController alloc] init];
     
     UINavigationController *navSettings =
-    [[UINavigationController alloc]
+    [[HRNavigationController alloc]
      initWithRootViewController:settingsVC];
     
     // 6. Настройка UITabBarController
-    self.rootTabBarController = [[UITabBarController alloc] init];
+    self.rootTabBarController = [[HRTabBarController alloc] init];
     self.rootTabBarController.viewControllers = @[navCatalog, navFavorites, navHistory, navSettings];
     self.rootTabBarController.delegate = self;
     
@@ -146,7 +147,7 @@ didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
         [[HRWelcomeViewController alloc] init];
         
         UINavigationController *welcomeNav =
-        [[UINavigationController alloc]
+        [[HRNavigationController alloc]
          initWithRootViewController:welcomeVC];
         
         welcomeNav.modalPresentationStyle =

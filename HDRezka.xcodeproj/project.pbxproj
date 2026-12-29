@@ -51,6 +51,7 @@
 		22D5C09A308A74FF00A7C990 /* HRDownloadsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 22D5C099308A74FF00A7C990 /* HRDownloadsViewController.m */; };
 		22DD1A0B308942170026D092 /* HRSettingsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 22DD1A0A308942170026D092 /* HRSettingsViewController.m */; };
 		22E3EC8230E2A5A200838F19 /* AnubisSolver.m in Sources */ = {isa = PBXBuildFile; fileRef = 22E3EC8130E2A5A200838F19 /* AnubisSolver.m */; };
+		22F5A05330F5000000050001 /* HRViewControllers.m in Sources */ = {isa = PBXBuildFile; fileRef = 22F5A05230F5000000050001 /* HRViewControllers.m */; };
 		22EB52FB308A202800462945 /* HRImageCache.m in Sources */ = {isa = PBXBuildFile; fileRef = 22EB52FA308A202800462945 /* HRImageCache.m */; };
 		22EB52FE308A6DBC00462945 /* HRDownloadTask.m in Sources */ = {isa = PBXBuildFile; fileRef = 22EB52FD308A6DBC00462945 /* HRDownloadTask.m */; };
 		22EB5301308A6DF800462945 /* HRDownloadManager.m in Sources */ = {isa = PBXBuildFile; fileRef = 22EB5300308A6DF800462945 /* HRDownloadManager.m */; };
@@ -152,7 +153,9 @@
 		22DD1A09308942170026D092 /* HRSettingsViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = HRSettingsViewController.h; path = HDReazka/HRSettingsViewController.h; sourceTree = SOURCE_ROOT; };
 		22DD1A0A308942170026D092 /* HRSettingsViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = HRSettingsViewController.m; path = HDReazka/HRSettingsViewController.m; sourceTree = SOURCE_ROOT; };
 		22E3EC8030E2A5A200838F19 /* AnubisSolver.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AnubisSolver.h; sourceTree = "<group>"; };
+		22F5A05130F5000000050001 /* HRViewControllers.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRViewControllers.h; sourceTree = "<group>"; };
 		22E3EC8130E2A5A200838F19 /* AnubisSolver.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = AnubisSolver.m; sourceTree = "<group>"; };
+		22F5A05230F5000000050001 /* HRViewControllers.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRViewControllers.m; sourceTree = "<group>"; };
 		22EB52F9308A202800462945 /* HRImageCache.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRImageCache.h; sourceTree = SOURCE_ROOT; };
 		22EB52FA308A202800462945 /* HRImageCache.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HRImageCache.m; sourceTree = SOURCE_ROOT; };
 		22EB52FC308A6DBC00462945 /* HRDownloadTask.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HRDownloadTask.h; sourceTree = "<group>"; };
@@ -242,7 +245,9 @@
 				22CD0B83309299E80092BE43 /* HRM3UExporter.h */,
 				22CD0B84309299E80092BE43 /* HRM3UExporter.m */,
 				22E3EC8030E2A5A200838F19 /* AnubisSolver.h */,
+				22F5A05130F5000000050001 /* HRViewControllers.h */,
 				22E3EC8130E2A5A200838F19 /* AnubisSolver.m */,
+				22F5A05230F5000000050001 /* HRViewControllers.m */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -587,6 +592,7 @@
 				22CD0B8830929DB90092BE43 /* HRGestureMoviePlayerViewController.m in Sources */,
 				2239902F3095D2060012C9EB /* HRCustomTabBar.m in Sources */,
 				22E3EC8230E2A5A200838F19 /* AnubisSolver.m in Sources */,
+				22F5A05330F5000000050001 /* HRViewControllers.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -669,7 +675,7 @@
 				GCC_WARN_ABOUT_RETURN_TYPE = YES;
 				GCC_WARN_UNINITIALIZED_AUTOS = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 6.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 5.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -694,7 +700,7 @@
 				GCC_WARN_ABOUT_RETURN_TYPE = YES;
 				GCC_WARN_UNINITIALIZED_AUTOS = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 6.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 5.0;
 				OTHER_CFLAGS = "-DNS_BLOCK_ASSERTIONS=1";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";

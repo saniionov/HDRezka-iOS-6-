@@ -817,7 +817,7 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
     welcomeVC.displayTitle = @"СПРАВКА";
     welcomeVC.displaySubtitle = @"ОТВЕТЫ НА ВОПРОСЫ И ВОЗМОЖНОСТИ";
     
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:welcomeVC];
+    UINavigationController *nav = [[HRNavigationController alloc] initWithRootViewController:welcomeVC];
     nav.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:nav animated:YES completion:nil];
 }
@@ -976,7 +976,7 @@ typedef NS_ENUM(NSInteger, HRGroupCellPosition) {
     HRPublicAuthViewController *authVC = [[HRPublicAuthViewController alloc] init];
     authVC.targetURLString = [HRHTTPClient sharedClient].baseURLString;
     
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:authVC];
+    UINavigationController *nav = [[HRNavigationController alloc] initWithRootViewController:authVC];
     nav.navigationBar.barStyle = UIBarStyleBlack;
     
     [self presentViewController:nav animated:YES completion:nil];

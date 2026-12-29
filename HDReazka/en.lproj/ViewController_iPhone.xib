@@ -132,7 +132,7 @@
 		<string key="IBDocument.TargetRuntimeIdentifier">IBCocoaTouchFramework</string>
 		<bool key="IBDocument.PluginDeclaredDependenciesTrackSystemTargetVersion">YES</bool>
 		<int key="IBDocument.defaultPropertyAccessControl">3</int>
-		<bool key="IBDocument.UseAutolayout">YES</bool>
+		<bool key="IBDocument.UseAutolayout">NO</bool>
 		<string key="IBCocoaTouchPluginVersion">1919</string>
 	</data>
 </archive>

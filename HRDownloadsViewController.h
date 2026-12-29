@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
+#import "HRViewControllers.h"
 
-@interface HRDownloadsViewController : UIViewController
+@interface HRDownloadsViewController : HRViewController
 
 @end

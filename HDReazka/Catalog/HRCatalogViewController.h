@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
+#import "HRViewControllers.h"
 
-@interface HRCatalogViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate>
+@interface HRCatalogViewController : HRViewController <UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate>
 
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UISearchBar *searchBar;
