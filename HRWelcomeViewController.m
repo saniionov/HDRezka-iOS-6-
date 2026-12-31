@@ -134,16 +134,12 @@ static NSString * const HRWelcomeDidReadKey = @"HR_WELCOME_DID_READ_V1";
     while (cursor < [result length]) {
         NSRange lineRange = [[result string] lineRangeForRange:NSMakeRange(cursor, 0)];
         NSString *line = [[[result string] substringWithRange:lineRange] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        BOOL section = [line hasPrefix:@"1. "] || [line hasPrefix:@"2. "];
-        BOOL heading = ([line isEqualToString:@"ПРОСМОТР И ЗАГРУЗКИ"] ||
-                        [line isEqualToString:@"ИНДИКАЦИЯ ЗАГРУЗОК"] ||
-                        [line isEqualToString:@"УПРАВЛЕНИЕ ВОСПРОИЗВЕДЕНИЕМ"] ||
-                        [line isEqualToString:@"НАСТРОЙКИ И ВОССТАНОВЛЕНИЕ"] ||
-                        [line isEqualToString:@"КЛАССИЧЕСКАЯ АВТОРИЗАЦИЯ"] ||
-                        [line isEqualToString:@"ПУБЛИЧНАЯ АВТОРИЗАЦИЯ"] ||
-                        [line isEqualToString:@"ОБЯЗАТЕЛЬНАЯ НАСТРОЙКА АНТИБОТ-ЗАЩИТЫ"] ||
-                        [line isEqualToString:@"ПЕРЕД ИСПОЛЬЗОВАНИЕМ ПУБЛИЧНОЙ АВТОРИЗАЦИИ"] ||
-                        [line hasPrefix:@"ВНИМАНИЕ!"]);
+        // Раздел: «1. НАЗВАНИЕ». Подзаголовок: строка целиком заглавными буквами.
+        // Шаги инструкций в тексте пишутся как «1)», чтобы не выделялись как разделы
+        BOOL section = ([line length] > 3 && [line characterAtIndex:0] >= '1' && [line characterAtIndex:0] <= '9' &&
+                        [[line substringWithRange:NSMakeRange(1, 2)] isEqualToString:@". "]);
+        BOOL uppercase = [line isEqualToString:[line uppercaseString]] && ![line isEqualToString:[line lowercaseString]];
+        BOOL heading = uppercase || [line hasPrefix:@"ВНИМАНИЕ!"];
         if (section || heading) {
             [result addAttribute:NSFontAttributeName value:[UIFont boldSystemFontOfSize:(section ? 16.0 : 12.0)] range:lineRange];
             [result addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithRed:0.96 green:0.24 blue:0.27 alpha:1.0] range:lineRange];
